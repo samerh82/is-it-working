@@ -89,16 +89,34 @@ function goalPicker() {
     el('div', { className: 'segment' }, pick('strength', 'Strength'), pick('muscle', 'Muscle'), pick('both', 'Both')));
 }
 
-function card(r) {
-  const b = el('button', { type: 'button', className: 'lift' },
+/** What you did, next to what comes next. */
+function compare(r) {
+  const did = r.history.at(-1), all = r.last[0].sets.length, rest = all - did.reps.length;
+  const side = (cls, label, weight, reps) => el('span', { className: 'side ' + cls }, el('span', { className: 'label', textContent: label }), el('span', { className: 'num', textContent: weight }), el('span', { className: 'reps', textContent: reps }));
+  return el('span', { className: 'compare' },
+    side('did', 'Last time', `${fmt(did.weight)} ${r.unit}`, `${did.reps.join(', ')} reps` + (rest ? ` + ${rest} lighter` : '')),
+    el('span', { className: 'arrow', textContent: '→', ariaHidden: 'true' }),
+    side('next ' + r.verdict, 'Next time', r.weight == null ? '–' : `${fmt(r.weight)} ${r.unit}`, r.reps ? `aim: ${span(r.reps)} reps` : 'not enough data'));
+}
+
+// Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
+const unticked = new Set(), tickKey = (routine, id) => routine + ' ' + id;
+
+function card(r, routine, row, onTick) {
+  const b = el('button', { type: 'button', className: 'open' },
     el('span', { className: 'name', textContent: r.title }),
-    el('span', { className: 'num', textContent: r.weight == null ? '–' : `${fmt(r.weight)} ${r.unit}` }),
     el('span', { className: 'chip ' + r.verdict, textContent: WORDS[r.verdict] }),
-    el('span', { className: 'reps', textContent: r.reps ? `${span(r.reps)} reps` : '' }),
+    compare(r),
     el('span', { className: 'reason' }, r.reason + ' ', el('span', { className: 'why', textContent: 'Why?' })),
     offered(r) ? el('span', { className: 'idea', textContent: `Proposed range: ${span(r.proposal.range)} reps` }) : null);
   b.onclick = () => { location.hash = 'lift/' + encodeURIComponent(r.id); };
-  return b;
+  let foot = null;
+  if (row) {
+    const k = tickKey(routine.id, r.id), tick = el('input', { type: 'checkbox', checked: !unticked.has(k) });
+    tick.onchange = () => { if (tick.checked) unticked.delete(k); else unticked.add(k); onTick(); };
+    foot = el('label', { className: 'foot' }, tick, el('span', { textContent: `Send ${fmt(r.weight)} ${r.unit} to Hevy` }));
+  } else if (routine && r.weight != null && routine.exercises.some(x => x.exercise_template_id === r.id)) foot = el('p', { className: 'foot', textContent: `✓ Your Hevy routine already has ${fmt(r.weight)} ${r.unit}` });
+  return el('div', { className: 'lift' }, b, foot);
 }
 
 function renderList() {
@@ -111,10 +129,15 @@ function renderList() {
   if (fresh.length) page.append(goalPicker());
   for (const [id, rs] of groups) {
     const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id);
+    const rows = routine ? preview(routine, all, data.unit) : [];
+    const open = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: open });
+    const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
+    count();
     page.append(el('div', { className: 'group' }, el('h2', { textContent: `${rs[0].workout} · ${ago(rs[0].days)}` }),
-      routine ? el('button', { type: 'button', textContent: sent ? 'Sent · Undo' : 'Send to Hevy', onclick: () => { location.hash = 'send/' + encodeURIComponent(id); } }) : null), ...rs.map(card));
+      sent ? el('button', { type: 'button', textContent: 'Sent · Undo', onclick: open }) : null), ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)));
+    if (rows.length) page.append(send);
   }
-  if (old.length) page.append(el('details', {}, el('summary', { textContent: `Not trained in 60 days (${old.length})` }), ...old.map(card)));
+  if (old.length) page.append(el('details', {}, el('summary', { textContent: `Not trained in 60 days (${old.length})` }), ...old.map(r => card(r))));
   if (all.length) page.append(el('p', { className: 'small', textContent: `From your last ${data.count} workouts. Bodyweight, timed and cardio exercises are not covered.` }));
   show('list');
 }
@@ -173,12 +196,13 @@ function renderSend(id, message) {
   const routine = data.routines.find(x => x.id === id);
   if (!routine || !data.send) { location.hash = ''; return; }
   const page = $('send'), rows = preview(routine, results(), data.unit), sent = box.get('undo', id), u = data.unit;
-  const go = el('button', { type: 'submit', className: 'big' }), ticks = rows.map(() => el('input', { type: 'checkbox', checked: true }));
+  const go = el('button', { type: 'submit', className: 'big' }), ticks = rows.map(r => el('input', { type: 'checkbox', checked: !unticked.has(tickKey(id, r.id)) }));
   const count = () => { const n = ticks.filter(t => t.checked).length; go.disabled = !n; go.textContent = n ? `Send ${n} ${n === 1 ? 'weight' : 'weights'} to Hevy` : 'Nothing ticked'; };
-  ticks.forEach(t => { t.onchange = count; });
+  ticks.forEach((t, i) => { t.onchange = () => { const k = tickKey(id, rows[i].id); if (t.checked) unticked.delete(k); else unticked.add(k); count(); }; });
   count();
-  const form = el('form', {}, ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
-    el('span', {}, r.title, el('small', { textContent: WORDS[r.verdict] + (r.lighterStay ? ' · your lighter sets stay as they are' : '') })),
+  const did = r => data.lifts.find(l => l.id === r.id).sessions.at(-1), said = x => { const w = Math.max(...x.sets.map(s => s.weight)); return `Last time: ${fmt(w)} ${u} × ${x.sets.filter(s => s.weight === w).map(s => s.reps).join(', ')}`; };
+  const form = el('form', {}, el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }), ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
+    el('span', {}, r.title, el('small', { textContent: said(did(r)) + (r.lighterStay ? ' · your lighter sets stay as they are' : '') })),
     el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` }))),
   el('p', { className: 'small', textContent: 'Only these weights change, on your working sets. Warm-ups, reps, rest times and notes stay the same. Your old weights are kept in this browser, so you can undo.' }), go);
   form.onsubmit = async e => {
@@ -243,8 +267,7 @@ function renderWhy(id) {
   page.replaceChildren(
     el('p', {}, el('a', { href: '#', textContent: '← All lifts' })),
     el('h1', { textContent: r.title }), el('span', { className: 'chip ' + r.verdict, textContent: WORDS[r.verdict] }),
-    el('p', { className: 'hero', textContent: r.weight == null ? 'No number yet' : `${fmt(r.weight)} ${r.unit}` }),
-    r.reps && el('p', { className: 'lead', textContent: `${span(r.reps)} reps per set` }) || '',
+    el('div', { className: 'hero' }, compare(r)),
     el('h2', { textContent: 'Why' }), el('p', { textContent: r.reason }),
     ...(r.verdict === 'unknown' ? [] : [el('h2', { textContent: 'Your rep range' }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), offered(r) ? offer(lift, r, save, mine) : null].filter(Boolean)),
     el('h2', { textContent: 'The rule' }), el('p', { textContent: r.rule }),
@@ -274,7 +297,7 @@ addEventListener('hashchange', e => {
   scrollTo(0, deep.test(location.hash) ? 0 : listAt);
 });
 
-$('demo').onclick = () => { demo = true; box.clear(); notice(); const w = sample(); data = { unit: 'kg', send: true, lifts: lifts(w, 'kg'), count: w.length, routines: sampleRoutines() }; render(); scrollTo(0, 0); };
+$('demo').onclick = () => { demo = true; box.clear(); unticked.clear(); notice(); const w = sample(); data = { unit: 'kg', send: true, lifts: lifts(w, 'kg'), count: w.length, routines: sampleRoutines() }; render(); scrollTo(0, 0); };
 $('menu').onclick = async () => {
   if (busy) return;
   if (!demo) {
@@ -285,7 +308,7 @@ $('menu').onclick = async () => {
     notice('Disconnected. To end the permission at Hevy too, open your Hevy profile settings, then “Apps and AI plugins”.');
   }
   if (demo) box.clear();
-  data = null; demo = false;
+  data = null; demo = false; unticked.clear();
   history.replaceState(null, '', '/');
   for (const x of ['list', 'why', 'send']) $(x).replaceChildren();
   show('welcome');
