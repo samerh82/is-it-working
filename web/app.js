@@ -166,6 +166,7 @@ function routineCard(id, rs, all) {
 }
 
 const signed = (x, unit) => x === 0 ? 'Same' : `${x > 0 ? '+' : '−'}${Math.abs(x)} ${unit}`;
+const TAIL = { 'Yes': 'your workout is working.', 'Holding': 'your strength is the same.' };      // said after the big word
 const TONE = { 'Yes': 'add', 'Yes, but': 'lighter', 'Not really': 'lighter', 'Not now': 'lighter', 'You look tired': 'lighter' };
 /** The answer, three facts and the one thing to change. Used on the first screen and on its own page. */
 function answer(v) {
@@ -173,7 +174,7 @@ function answer(v) {
   const fact = (label, big, note) => el('span', { className: 'fact' }, el('span', { className: 'label', textContent: label }), el('b', { textContent: big }), el('span', { className: 'note', textContent: note }));
   const kg = v.weight && Math.round((showWeight(v.weight.to, data.unit) - showWeight(v.weight.from, data.unit)) * 10) / 10, cm = v.waist && Math.round((showWaist(v.waist.to, data.unit) - showWaist(v.waist.from, data.unit)) * 10) / 10;
   const weeks = d => `in ${Math.round(d / 7)} weeks`;
-  return [el('span', { className: 'verdict ' + (TONE[v.answer] || 'stay'), textContent: v.answer }), el('span', { className: 'line', textContent: v.line }),
+  return [el('span', { className: 'verdict ' + (TONE[v.answer] || 'stay') }, ...(TAIL[v.answer] ? [el('b', { textContent: v.answer + ',' }), ' ' + TAIL[v.answer]] : [el('b', { textContent: v.answer })])), el('span', { className: 'line', textContent: v.line }),
     el('span', { className: 'facts' }, fact('Strength', n >= RULES.minLifts ? signed(Math.round(v.power.pct), '%').replace(' %', '%') : '–', n >= RULES.minLifts ? `in ${v.power.weeks} weeks` : 'too early'),
       fact('Weight', v.weight ? signed(kg, u.weight) : '–', v.weight ? weeks(v.weight.days) : 'not enough yet'),
       fact('Waist', v.waist ? small(v.waist.cm, RULES.cm) ? 'Same' : signed(cm, u.waist) : v.feel ? { looser: 'Looser', same: 'Same', tighter: 'Tighter' }[v.feel] : '–', v.waist ? weeks(v.waist.days) : v.feel ? 'your trousers' : 'not enough yet')),
