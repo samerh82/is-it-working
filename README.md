@@ -14,7 +14,7 @@ An independent companion app for [Hevy](https://www.hevyapp.com). It reads the w
 
 | What you did | Next time |
 |---|---|
-| Every set at your top weight reached the top of the range | One step up |
+| Every set at your top weight, as many as your routine has, reached the top of the range | One step up |
 | Some sets are still under it | Same weight, add reps |
 | First set under the range, once | Same weight: one off day proves nothing |
 | First set under the range, twice in a row at the same weight | About 10% lighter |

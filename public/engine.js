@@ -74,21 +74,21 @@ const list = sets => sets.map(s => s.reps).join(', ');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
-export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', step, now = Date.now() } = {}) {
+export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, now = Date.now() } = {}) {
   const sessions = lift.sessions.slice(-LIMITS.sessions), last = sessions.at(-1), prev = sessions.at(-2);
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
   const [lo, hi] = range || guessRange(sessions);
   const st = step || guessedStep || (unit === 'lbs' ? 5 : 2.5);
+  const usual = sets || median((prev ? sessions.slice(0, -1) : sessions).map(s => top(s).sets.length));
   const days = Math.floor((now - new Date(last.date)) / DAY);
-  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose([lo, hi], t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
+  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, sets: usual, setsFrom: sets ? 'routine' : 'sets', rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose([lo, hi], t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
   const done = (verdict, weight, reps, reason, rule) => ({ ...out, verdict, weight, reps, reason, rule, unsure: unsure(out, verdict, weight, t, sessions, guessedStep, step) });
 
   if (/\bassisted\b/i.test(lift.title)) return done('unknown', null, null, 'Not covered: on assisted lifts more weight makes it easier.', 'The rules assume that more weight is harder, so assisted lifts are left out.');
   if (!prev) return done('unknown', null, null, 'Only one session so far. Log it once more and a suggestion appears.', 'At least two sessions are needed, so there is something to compare.');
 
-  const usual = median(sessions.slice(0, -1).map(s => top(s).sets.length));
-  const enough = t.sets.length >= Math.min(usual, 3), reached = t.sets.every(s => s.reps >= hi);
+  const enough = t.sets.length >= usual, reached = t.sets.every(s => s.reps >= hi);
   const p = top(prev), missed = x => x.sets[0].reps < lo;
   const gap = Math.floor((new Date(last.date) - new Date(prev.date)) / DAY);
   const w = fmt(t.weight);
@@ -105,11 +105,11 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', step, now 
     return done('stay', t.weight, [lo, hi], `First set was ${plural(t.sets[0].reps, 'rep')}, under your ${span([lo, hi])}. One off day proves nothing: same weight again.`, rule);
   }
   if (reached && enough) {
-    const rule = `When every set at your top weight reaches ${hi} reps, go up one step and start again from ${lo}.`;
+    const rule = `When ${usual > 1 ? `all ${usual} sets at your top weight reach` : 'your set at your top weight reaches'} ${hi} reps, go up one step and start again from ${lo}.`;
     if (days >= LIMITS.breakDays) return done('stay', t.weight, [lo, hi], `You earned more weight, but that was ${days} days ago. Repeat ${w} ${u} first.`, rule + ` After ${LIMITS.breakDays} days or more without the lift, repeat the old weight first.`);
     return done('add', up(t.weight, st, lift.seen), [lo, hi], `Every set at ${w} ${u} reached ${hi} reps (${list(t.sets)}).`, rule);
   }
-  if (reached) return done('stay', t.weight, [lo, hi], `${hi} reps reached, but on ${plural(t.sets.length, 'set')} instead of your usual ${usual}.`, `More weight is due when all your usual sets reach ${hi} reps, not just some.`);
+  if (reached) return done('stay', t.weight, [lo, hi], `${hi} reps reached, but on ${plural(t.sets.length, 'set')} instead of ${sets ? `the ${usual} in your routine` : `your usual ${usual}`}.`, `More weight is due when all ${usual} sets reach ${hi} reps, not just some.`);
   const short = t.sets.filter(s => s.reps < hi).length;
   return done('stay', t.weight, [lo, hi], `You did ${list(t.sets)}. ${short === t.sets.length ? 'Add a rep where you can' : `${plural(short, 'set')} still under ${hi}`}.`, `Stay at the same weight and add reps until every set reaches ${hi}. Then the weight goes up.`);
 }

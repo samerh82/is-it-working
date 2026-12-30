@@ -1,6 +1,6 @@
 import { lifts, decide, fmt, span } from './engine.js';
 import { sample, sampleRoutines } from './sample.js';
-import { routineRange, preview, apply, reverse, joinUndo } from './routine.js';
+import { routineRange, routineSets, preview, apply, reverse, joinUndo } from './routine.js';
 
 const $ = id => document.getElementById(id);
 const WORDS = { add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion' };
@@ -41,8 +41,9 @@ const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', mon
 const ago = n => n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
 function judge(l) {                                     // your own range first, then the one in your routine, then a guess
   const mine = box.get('settings', l.id) || {}, set = mine.range ? null : rangeInHevy(l);
-  return { ...decide(l, { unit: data.unit, ...(set && { range: set, rangeFrom: 'routine' }), ...mine }), routine: l.routine };
+  return { ...decide(l, { unit: data.unit, ...(set && { range: set, rangeFrom: 'routine' }), sets: setsInHevy(l), ...mine }), routine: l.routine };
 }
+const setsInHevy = l => routineSets(data.routines.find(r => r.id === l.routine), l.id) || undefined;
 function rangeInHevy(l) {
   for (const r of [...data.routines].sort((a, b) => (b.id === l.routine) - (a.id === l.routine))) { const x = routineRange(r, l.id); if (x) return x; }
   return null;
@@ -83,13 +84,14 @@ async function load() {
 const offered = r => r.verdict !== 'unknown' && r.rangeFrom !== 'you' && r.proposal != null;
 
 /** What you did, next to what comes next. */
+const setsWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
 function compare(r) {
   const did = r.history.at(-1), all = r.last[0].sets.length, rest = all - did.reps.length;
-  const side = (cls, label, weight, reps) => el('span', { className: 'side ' + cls }, el('span', { className: 'label', textContent: label }), el('span', { className: 'num', textContent: weight }), el('span', { className: 'reps', textContent: reps }));
+  const side = (cls, label, weight, sets, reps) => el('span', { className: 'side ' + cls }, el('span', { className: 'label', textContent: label }), el('span', { className: 'num', textContent: weight }), el('span', { className: 'reps', textContent: sets }), el('span', { className: 'reps', textContent: reps }));
   return el('span', { className: 'compare' },
-    side('did', 'Last time', `${fmt(did.weight)} ${r.unit}`, `${did.reps.join(', ')} reps` + (rest ? ` + ${rest} lighter` : '')),
+    side('did', 'Last time', `${fmt(did.weight)} ${r.unit}`, setsWord(did.reps.length) + (rest ? ` + ${rest} lighter` : ''), `${did.reps.join(', ')} reps`),
     el('span', { className: 'arrow', textContent: '→', ariaHidden: 'true' }),
-    side('next ' + r.verdict, 'Next time', r.weight == null ? '–' : `${fmt(r.weight)} ${r.unit}`, r.reps ? `aim: ${span(r.reps)} reps` : 'not enough data'));
+    side('next ' + r.verdict, 'Next time', r.weight == null ? '–' : `${fmt(r.weight)} ${r.unit}`, r.reps ? setsWord(r.sets) : 'not enough data', r.reps ? `${span(r.reps)} reps` : ''));
 }
 
 // Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
@@ -134,9 +136,9 @@ function renderList() {
   show('list');
 }
 
-const FROM = { you: x => `${x}, chosen by you.`, routine: x => `${x}, from your Hevy routine.`, sets: x => `${x}, a guess from your recent sets.` };
+const FROM = { you: x => `${x} reps, chosen by you.`, routine: x => `${x} reps, from your Hevy routine.`, sets: x => `${x} reps, a guess from your recent sets.` };
 function offer(lift, r, save, mine) {
-  const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range });
+  const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range, sets: setsInHevy(lift) });
   return el('div', { className: 'card offer' }, el('p', { className: 'small', textContent: 'Proposed for you' }), el('p', { className: 'range', textContent: `${span(p.range)} reps` }),
     el('p', { textContent: p.why }),
     el('p', { textContent: then.weight === r.weight ? `Your next weight stays ${fmt(r.weight)} ${r.unit}.` : `Your next weight would be ${fmt(then.weight)} ${r.unit} instead of ${fmt(r.weight)} ${r.unit}.` }),
@@ -261,7 +263,7 @@ function renderWhy(id) {
     el('h1', { textContent: r.title }), el('span', { className: 'chip ' + r.verdict, textContent: WORDS[r.verdict] }),
     el('div', { className: 'hero' }, compare(r)),
     el('h2', { textContent: 'Why' }), el('p', { textContent: r.reason }),
-    ...(r.verdict === 'unknown' ? [] : [el('h2', { textContent: 'Your rep range' }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), offered(r) ? offer(lift, r, save, mine) : null].filter(Boolean)),
+    ...(r.verdict === 'unknown' ? [] : [el('h2', { textContent: 'Your sets and reps' }), el('p', { textContent: `${setsWord(r.sets)}, ${r.setsFrom === 'routine' ? 'from your Hevy routine' : 'as you usually do'}. The app does not change how many sets you do.` }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), offered(r) ? offer(lift, r, save, mine) : null].filter(Boolean)),
     el('h2', { textContent: 'The rule' }), el('p', { textContent: r.rule }),
     el('h2', { textContent: `Top weight per session (${r.unit})` }), ...chart(r),
     el('h2', { textContent: 'The sets it used' }),

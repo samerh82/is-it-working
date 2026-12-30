@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { lifts, decide, toUnit, guessStep, guessRange } from '../public/engine.js';
 import { propose } from '../public/engine.js';
 import { sample, sampleRoutines } from '../public/sample.js';
-import { preview, apply, reverse, routineRange, body, toKg, joinUndo } from '../public/routine.js';
+import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo } from '../public/routine.js';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 // rows: [days ago, [[kg, reps, type?, rpe?], ...]]
@@ -93,4 +93,9 @@ test('two sends close together undo as one; an old send does not', () => {
   const c = (id, from, to) => ({ id, nth: 0, set: 0, from, to }), first = { at: new Date(NOW - 60e3).toISOString(), changes: [c('a', 80, 82.5), c('b', 20, 22)] };
   assert.deepEqual(joinUndo(first, [c('a', 82.5, 85), c('d', 5, 6)], NOW), [c('b', 20, 22), c('a', 80, 85), c('d', 5, 6)]);
   assert.deepEqual(joinUndo(first, [c('a', 82.5, 85)], NOW + 864e5), [c('a', 82.5, 85)]); assert.deepEqual(joinUndo(undefined, [c('a', 1, 2)]), [c('a', 1, 2)]);
+});
+test('sets: the routine decides, else what you usually do; all of them must reach the top', () => {
+  assert.equal(run([[9, x3(80, 7)], [2, x3(80, 8)]]).sets, 3); const r = run([[9, x3(80, 7)], [2, x3(80, 8)]], { sets: 4 });
+  assert.equal(r.sets, 4); assert.equal(r.verdict, 'stay'); assert.match(r.reason, /3 sets instead of the 4 in your routine/); assert.equal(run([[2, x3(80, 8)]]).sets, 3);
+  assert.equal(routineSets(rt([40, 'warmup'], [80], [80], [60]), 'x'), 2); assert.equal(routineSets(rt([null], [null]), 'x'), 2); assert.equal(routineSets(undefined, 'x'), null); assert.equal(routineSets(rt([80]), 'other'), null);
 });

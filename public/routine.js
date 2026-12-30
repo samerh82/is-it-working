@@ -12,6 +12,12 @@ export function routineRange(routine, id) {
   return null;
 }
 
+/** How many sets the routine has for this lift at its top weight (or with no weight yet), or null. */
+export function routineSets(routine, id) {
+  const x = routine?.exercises.find(e => e.exercise_template_id === id), work = x?.sets.filter(WORK) || [], top = Math.max(0, ...work.map(s => s.weight_kg || 0));
+  return work.filter(s => !s.weight_kg || same(s.weight_kg, top)).length || null;
+}
+
 /** What sending would change: one row per lift, with a change per set. Only working sets at the routine's top weight, or with no weight yet. */
 export function preview(routine, results, unit) {
   const by = new Map(results.map(r => [r.id, r])), count = {}, rows = [];
