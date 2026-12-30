@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Next Weight for Hevy</title>
+<meta name="description" content="See the next weight for each lift you log in Hevy, with the reason.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><a href="#" class="brand"><img src="/icon.svg" alt="" width="28" height="28">Next Weight <span>for Hevy</span></a><button id="menu" type="button" class="quiet" hidden>Disconnect</button></header>
+<p id="notice" role="status" hidden></p>
+
+<main id="welcome" hidden>
+  <h1>Know your next weight. And why.</h1>
+  <p class="lead">Reads the workouts you already log in Hevy and tells you, lift by lift, whether to add weight, stay or go lighter.</p>
+  <button id="demo" type="button" class="big second">See an example first</button>
+  <form method="post" action="/connect" class="card">
+    <h2>Connect your Hevy account</h2>
+    <ul><li>Read-only: it cannot change anything in Hevy</li><li>Your workouts are not stored</li><li>No AI, no ads, no tracking</li></ul>
+    <label class="check"><input type="checkbox" name="consent" value="yes" required><span>I am 16 or older, and I agree that this app reads my Hevy workouts and weight unit to work out my next weights. This can say something about my health. I can stop at any time with Disconnect.</span></label>
+    <button class="big">Connect Hevy</button>
+    <p class="small"><a href="/privacy">Privacy</a>: what is read, why, and how to delete it.</p>
+  </form>
+</main>
+
+<main id="list" hidden></main>
+<main id="why" hidden></main>
+<p id="loading" class="lead" hidden>Reading your workouts…</p>
+
+<footer>An independent companion app. Not made or endorsed by Hevy. Suggestions are general, not medical advice. <a href="/privacy">Privacy</a></footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

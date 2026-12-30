@@ -1,0 +1,13 @@
+name = "next-weight"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+send_metrics = false
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Set with `wrangler secret put NAME`, never here:
+# HEVY_CLIENT_ID, HEVY_CLIENT_SECRET, COOKIE_KEY, CONTACT_NAME, CONTACT_EMAIL
