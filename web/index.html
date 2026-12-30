@@ -12,7 +12,7 @@
 </head>
 <body>
 <header><a href="#" class="brand"><img src="/icon.svg" alt="" width="34" height="34">Is It Working?</a><button id="theme" type="button"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><g class="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800"/></g></svg></button></header>
-<p id="example" hidden>Example with made-up workouts <button id="exit" type="button" class="quiet">Close</button></p>
+<p id="example" hidden><span>Example, made up: <button id="who" type="button" class="quiet">Show someone who is stuck</button></span><button id="exit" type="button" class="quiet">Close</button></p>
 <p id="notice" role="status" hidden></p>
 
 <main id="welcome" hidden>
@@ -22,7 +22,7 @@
   <form method="post" action="/connect" class="card">
     <h2>Connect your Hevy account</h2>
     <ul><li>Changes nothing in Hevy unless you press Send</li><li>Your workouts and measurements are not stored</li><li>No AI, no ads, no tracking</li></ul>
-    <label class="check"><input type="checkbox" name="consent" value="yes" required><span>I am 16 or older, and I agree that this app reads my Hevy workouts, routines, body weight, waist and weight unit to tell me if my training works and what to lift next, and changes a routine only when I press Send. This can say something about my health. I can stop at any time with Disconnect.</span></label>
+    <label class="check"><input type="checkbox" name="consent" value="yes" required><span>I am 16 or older, and I agree that this app reads my Hevy workouts, routines, exercises, body weight, waist and weight unit to tell me if my training works and what to lift next, and changes a routine only when I press Send. This can say something about my health. I can stop at any time with Disconnect.</span></label>
     <button class="big">Connect Hevy</button>
     <p class="small"><a href="/privacy">Privacy</a>: what is read, why, and how to delete it.</p>
   </form>

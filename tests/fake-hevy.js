@@ -1,6 +1,6 @@
 // A made-up Hevy for tests: OAuth with single-use refresh tokens, profile, paged workouts.
 import http from 'node:http';
-import { sample, sampleRoutines, sampleBody } from '../web/sample.js';
+import { sample, sampleRoutines, sampleBody, sampleMuscles } from '../web/sample.js';
 
 export function fakeHevy({ unit = 'kg', count = null } = {}) {
   const st = { access: new Set(), refresh: new Set(), codes: new Set(), n: 0, fail: {}, calls: [], expires: 3600 };
@@ -26,6 +26,7 @@ export function fakeHevy({ unit = 'kg', count = null } = {}) {
     if (!st.access.has((req.headers.authorization || '').replace('Bearer ', ''))) return send(401, {});
     if (url.pathname === '/v1/user/info') return send(200, { data: { username: 'PRIVATE', weight_unit: unit } });
     if (url.pathname === '/v1/workouts') { const p = +url.searchParams.get('page'); return send(200, { page: p, page_count: Math.ceil(raw.length / 10), workouts: raw.slice((p - 1) * 10, p * 10) }); }
+    if (url.pathname === '/v1/exercise_templates') return send(200, { page: 1, page_count: 1, exercise_templates: [...sampleMuscles()].map(([id, [m, h]]) => ({ id, title: id, type: 'weight_reps', primary_muscle_group: m, secondary_muscle_groups: h, is_custom: false })) });
     if (url.pathname === '/v1/body_measurements') { const all = sampleBody().map(m => ({ date: m.date, weight_kg: m.kg, waist: m.cm, fat_percent: 99, hips: null, picture_url: 'PRIVATE' })), p = +url.searchParams.get('page'), size = st.bodySize || 10; return send(200, { page: p, page_count: Math.ceil(all.length / size), body_measurements: all.slice((p - 1) * size, p * size) }); }
     if (url.pathname === '/v1/routines') { const p = +url.searchParams.get('page'); return send(200, { page: p, page_count: 1, routines: st.routines.slice((p - 1) * 10, p * 10) }); }
     const m = url.pathname.match(/^\/v1\/routines\/(.+)$/), i = m ? st.routines.findIndex(r => r.id === m[1]) : -1;

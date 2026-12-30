@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { lifts, decide, toUnit, guessStep, guessRange } from '../web/engine.js';
 import { propose } from '../web/engine.js';
 import { sample, sampleRoutines } from '../web/sample.js';
-import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo } from '../web/routine.js';
+import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo, warmups, pattern, equal } from '../web/routine.js';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 // rows: [days ago, [[kg, reps, type?, rpe?], ...]]
@@ -91,11 +91,39 @@ test('apply then reverse gives the same routine; empty weights become empty agai
 test('the body sent to Hevy never has an empty rep range and keeps a folder', () => { const b = body({ ...rt([80]), folder_id: 3 }).routine; assert.ok(!('rep_range' in b.exercises[0].sets[0])); assert.equal(b.folder_id, 3); });
 test('two sends close together undo as one; an old send does not', () => {
   const c = (id, from, to) => ({ id, nth: 0, set: 0, from, to }), first = { at: new Date(NOW - 60e3).toISOString(), changes: [c('a', 80, 82.5), c('b', 20, 22)] };
-  assert.deepEqual(joinUndo(first, [c('a', 82.5, 85), c('d', 5, 6)], NOW), [c('b', 20, 22), c('a', 80, 85), c('d', 5, 6)]);
-  assert.deepEqual(joinUndo(first, [c('a', 82.5, 85)], NOW + 864e5), [c('a', 82.5, 85)]); assert.deepEqual(joinUndo(undefined, [c('a', 1, 2)]), [c('a', 1, 2)]);
+  assert.deepEqual(joinUndo(first, [c('a', 82.5, 85), c('d', 5, 6)], NOW).changes, [c('b', 20, 22), c('a', 80, 85), c('d', 5, 6)]);
+  assert.deepEqual(joinUndo(first, [c('a', 82.5, 85)], NOW + 864e5).changes, [c('a', 82.5, 85)]); assert.deepEqual(joinUndo(undefined, [c('a', 1, 2)]).changes, [c('a', 1, 2)]);
 });
 test('sets: the routine decides, else what you usually do; all of them must reach the top', () => {
   assert.equal(run([[9, x3(80, 7)], [2, x3(80, 8)]]).sets, 3); const r = run([[9, x3(80, 7)], [2, x3(80, 8)]], { sets: 4 });
   assert.equal(r.sets, 4); assert.equal(r.verdict, 'stay'); assert.match(r.reason, /3 sets instead of the 4 in your routine/); assert.equal(run([[2, x3(80, 8)]]).sets, 3);
   assert.equal(routineSets(rt([40, 'warmup'], [80], [80], [60]), 'x'), 2); assert.equal(routineSets(rt([null], [null]), 'x'), 2); assert.equal(routineSets(undefined, 'x'), null); assert.equal(routineSets(rt([80]), 'other'), null);
+});
+
+// --- warm-up sets ---
+const lifted = (id, title, kg, warm) => ({ exercise_template_id: id, title, sets: [...(warm ? [{ type: 'warmup', weight_kg: warm, reps: 5, rep_range: null }] : []), ...[1, 2, 3].map(() => ({ type: 'normal', weight_kg: kg, reps: 8, rep_range: null }))] });
+const DAY1 = (warm) => ({ id: 'r', title: 'Full', exercises: [lifted('leg', 'Leg Press', 100), lifted('bp', 'Bench Press (Barbell)', 80, warm), lifted('ip', 'Incline Bench Press (Dumbbell)', 30), lifted('row', 'Seated Cable Row', 60), lifted('curl', 'Bicep Curl', 15)] });
+const R1 = [['leg', 105, 5], ['bp', 82.5, 2.5], ['row', 60, 5]].map(([id, weight, step]) => ({ id, weight, step, verdict: 'add', old: false }));
+test('warm-ups: first push, pull and leg lift only, from the new weight, on weights the gym has', () => {
+  const w = warmups(DAY1(), R1, 'kg'); assert.deepEqual(w.map(x => [x.id, ...x.sets.map(s => s.weight + 'x' + s.reps)]), [['leg', '50x5', '75x3'], ['bp', '60x4'], ['row', '45x4']]);
+  assert.deepEqual(warmups(DAY1(40), R1, 'kg').map(x => x.id), ['leg', 'row'], 'your own warm-ups stay, and no other push gets one');
+  for (const [t, k] of [['Lat Pulldown (Cable)', 'pull'], ['Pull Up (Assisted)', 'pull'], ['Upright Row', null], ['Straight Arm Lat Pulldown', null], ['Seated Overhead Press', 'push'], ['Triceps Pressdown', null], ['Romanian Deadlift', 'leg'], ['Leg Extension', null]]) assert.equal(pattern(t), k, t);
+  const light = { exercises: [lifted('bp', 'Bench Press (Barbell)', 25), lifted('row', 'Dumbbell Row', 5)] }; assert.deepEqual(warmups(light, [], 'kg'), [], 'never under the empty bar or 5 kg');
+});
+test('warm-ups always go up in weight, stay under the working weight, and never repeat', () => {
+  for (let kg = 2.5; kg < 200; kg += 2.5) for (const step of [1, 2.5, 5, 7]) for (const w of warmups({ exercises: [lifted('leg', 'Leg Press', kg)] }, [{ id: 'leg', weight: kg, step, old: false }], 'kg')) { const l = w.sets.map(s => s.weight); assert.ok(l.every((x, i) => x > 5 && x < kg && (!i || x > l[i - 1])), kg + ' ' + step + ' ' + l); }
+});
+test('send weights and warm-ups, undo gives back the same routine', () => {
+  const r = DAY1(), w = warmups(r, R1, 'kg'), c = preview(r, R1, 'kg').flatMap(x => x.changes), sent = apply(r, c, true, w).routine;
+  assert.deepEqual(sent.exercises[0].sets.map(s => s.type[0] + s.weight_kg), ['w50', 'w75', 'n105', 'n105', 'n105']); assert.equal(sent.exercises[4].sets.length, 3);
+  const back = apply(sent, reverse(c), false, w); assert.equal(back.skipped, 0); assert.ok(equal(back.routine, r)); assert.equal(apply(sent, [], true, w), null, 'not twice');
+});
+test('undo after you changed our warm-up: yours stays, the weights still come back', () => {
+  const r = DAY1(), w = warmups(r, R1, 'kg'), c = preview(r, R1, 'kg').flatMap(x => x.changes), sent = apply(r, c, true, w).routine; sent.exercises[0].sets[1].weight_kg = 80;
+  const back = apply(sent, reverse(c), false, w); assert.equal(back.skipped, 1); assert.deepEqual(back.routine.exercises[0].sets.map(s => s.weight_kg), [50, 80, 100, 100, 100]); assert.deepEqual(back.routine.exercises[1].sets.map(s => s.weight_kg), [80, 80, 80]);
+});
+test('warm-ups first, weights a minute later: one undo takes both back', () => {
+  const r = DAY1(), w = warmups(r, R1, 'kg'), one = apply(r, [], true, w).routine, first = { at: new Date(NOW - 60e3).toISOString(), ...joinUndo(undefined, [], NOW, w) };
+  const c = preview(one, R1, 'kg').flatMap(x => x.changes); assert.equal(c[0].set, 2); const two = apply(one, c, true).routine, u = joinUndo(first, c, NOW); assert.equal(u.changes[0].set, 0);
+  assert.ok(equal(apply(two, reverse(u.changes), false, u.add).routine, r));
 });

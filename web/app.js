@@ -1,7 +1,7 @@
-import { working, mergeBody, bodyUnit, showWaist, showWeight, readWaist, readWeight, RULES } from './working.js';
+import { working, since, weeklySets, mergeBody, bodyUnit, showWaist, showWeight, readWaist, readWeight, RULES } from './working.js';
 import { lifts, decide, lastBreak, fmt, span } from './engine.js';
-import { sample, sampleRoutines, sampleBody } from './sample.js';
-import { routineRange, routineSets, preview, apply, reverse, joinUndo } from './routine.js';
+import { sample, sampleRoutines, sampleBody, sampleMuscles, sampleStuck, stuckRoutines } from './sample.js';
+import { routineRange, routineSets, preview, apply, reverse, joinUndo, warmups } from './routine.js';
 
 const $ = id => document.getElementById(id);
 const WORDS = { add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
@@ -18,7 +18,7 @@ const PROBLEMS = {
 };
 let data = null, demo = false, busy = false;           // workouts stay in memory only
 
-// Three small boxes in this browser: settings per lift, body weight and waist you typed, and the old weights for Undo. The example keeps them in memory.
+// Four small boxes in this browser: settings per lift, body weight and waist you typed, your answer about your trousers, and the old weights for Undo. The example keeps them in memory.
 const memory = {};
 const box = {
   all(name) { if (demo || memory[name]) return memory[name] ||= {}; try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; } },
@@ -29,7 +29,7 @@ const box = {
     if (demo) return true;
     try { localStorage.setItem(name, JSON.stringify(all)); return true; } catch { memory[name] = all; return false; }
   },
-  clear() { for (const k of ['settings', 'undo', 'body']) { delete memory[k]; if (!demo) try { localStorage.removeItem(k); } catch { /* nothing was stored */ } } },
+  clear() { for (const k of ['settings', 'undo', 'body', 'feel']) { delete memory[k]; if (!demo) try { localStorage.removeItem(k); } catch { /* nothing was stored */ } } },
 };
 
 function el(tag, props = {}, ...kids) {                // text only, never HTML: lift names come from users
@@ -80,18 +80,23 @@ async function readBody() {
 }
 function fill(all, more) {
   const dates = all.map(w => w.start);
-  data = { ...more, lifts: lifts(all, more.unit), count: all.length, dates, gone: lastBreak(dates, Date.now()), newest: dates.length ? Math.max(...dates.map(d => +new Date(d))) : null };
+  data = { ...more, sets: more.muscles.size ? weeklySets(all, more.muscles, Date.now()) : null, lifts: lifts(all, more.unit), count: all.length, dates, gone: lastBreak(dates, Date.now()), newest: dates.length ? Math.max(...dates.map(d => +new Date(d))) : null };
 }
 const typedBody = () => Object.entries(box.all('body')).map(([date, m]) => ({ date, ...m }));
-const verdict = () => { const body = mergeBody(data.body, typedBody()); return { ...working(data.lifts, data.dates, body), body }; };
+const verdict = () => {
+  const body = mergeBody(data.body, typedBody()), feel = box.get('feel', 'trousers'), now = Date.now();
+  const v = working(data.lifts, data.dates, body, now, { trousers: feel && now - feel.at < 60 * 864e5 ? feel.is : null, sets: data.sets, muscles: data.muscles });
+  return { ...v, body, before: since(data.lifts, data.dates, body, now) };
+};
 
 async function load() {
   show('loading');
   try {
     const s = await session();
     if (!s.connected) return show('welcome');
-    const [all, routines, body] = await Promise.all([pages('workouts'), pages('routines'), readBody()]);
-    fill(all, { unit: s.unit, send: s.send, routines, body });
+    const extra = pages('muscles').catch(e => { if (e.message === 'reconnect') throw e; return []; });       // without it the app works, only the reason is missing
+    const [all, routines, body, muscles] = await Promise.all([pages('workouts'), pages('routines'), readBody(), extra]);
+    fill(all, { unit: s.unit, send: s.send, routines, body, muscles: new Map(muscles.map(([id, main, more]) => [id, [main, more]])) });
     render();
   } catch (e) {
     show('welcome');
@@ -152,11 +157,12 @@ function routineCard(id, rs, all) {
   const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id), rows = routine ? preview(routine, all, data.unit) : [];
   const go = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: go });
   const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
+  const warm = routine && !rows.length ? warmups(routine, all, data.unit).length : 0;
   count();
   const sums = ['add', 'stay', 'lighter', 'back', 'unknown'].map(v => [v, rs.filter(r => r.verdict === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
   return panel({ id: 'routine-' + id, title: rs[0].workout, when: `Last done ${ago(rs[0].days)} · ${rs.length} ${rs.length === 1 ? 'lift' : 'lifts'}`, extra: el('span', { className: 'sum' }, ...sums), fold: flip(opened, id), cls: 'lifts' },
     ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)),
-    rows.length || sent ? el('div', { className: 'end' }, rows.length ? send : null, sent ? el('button', { type: 'button', className: 'big second', textContent: 'Sent · Undo', onclick: go }) : null) : null);
+    rows.length || sent || warm ? el('div', { className: 'end' }, rows.length ? send : warm ? el('button', { type: 'button', className: 'big second', textContent: 'Add warm-up sets…', onclick: go }) : null, sent ? el('button', { type: 'button', className: 'big second', textContent: 'Sent · Undo', onclick: go }) : null) : null);
 }
 
 const signed = (x, unit) => x === 0 ? 'Same' : `${x > 0 ? '+' : '−'}${Math.abs(x)} ${unit}`;
@@ -170,12 +176,29 @@ function answer(v) {
   return [el('span', { className: 'verdict ' + (TONE[v.answer] || 'stay'), textContent: v.answer }), el('span', { className: 'line', textContent: v.line }),
     el('span', { className: 'facts' }, fact('Strength', n >= RULES.minLifts ? signed(Math.round(v.power.pct), '%').replace(' %', '%') : '–', n >= RULES.minLifts ? `in ${v.power.weeks} weeks` : 'too early'),
       fact('Weight', v.weight ? signed(kg, u.weight) : '–', v.weight ? weeks(v.weight.days) : 'not enough yet'),
-      fact('Waist', v.waist ? small(v.waist.cm, RULES.cm) ? 'Same' : signed(cm, u.waist) : '–', v.waist ? weeks(v.waist.days) : 'not enough yet')),
+      fact('Waist', v.waist ? small(v.waist.cm, RULES.cm) ? 'Same' : signed(cm, u.waist) : v.feel ? { looser: 'Looser', same: 'Same', tighter: 'Tighter' }[v.feel] : '–', v.waist ? weeks(v.waist.days) : v.feel ? 'your trousers' : 'not enough yet')),
     el('span', { className: 'side next do ' + (TONE[v.answer] || 'stay') }, el('span', { className: 'label', textContent: 'One thing to change' }), el('span', { className: 'todo', textContent: v.todo }))];
 }
+const FEEL = { looser: 'Looser', same: 'The same', tighter: 'Tighter' };
+/** For people without waist numbers: everyone knows how their trousers fit. */
+function trousers(v, again) {
+  if (v.waist || v.lifts.length < RULES.minLifts) return null;
+  const pick = ([id, text]) => el('button', { type: 'button', textContent: text, ariaPressed: String(v.feel === id), onclick: () => { box.set('feel', 'trousers', { is: id, at: Date.now() }); again(); } });
+  return el('div', { className: 'trousers' }, el('p', { id: 'trousers', textContent: v.feel ? 'Your trousers, compared with 2 months ago:' : 'No waist numbers yet. Compared with 2 months ago, how do your trousers fit?' }), el('div', { className: 'segment', role: 'group' }, ...Object.entries(FEEL).map(pick)),
+    v.feel ? el('p', { className: 'small', textContent: 'A rough sign. Your waist in a number, once a month, is better.' }) : null);
+}
+const ahead = b => b ? `4 weeks ago: ${b.answer}. Since then: strength ${b.pct ? signed(b.pct, '%').replace(' %', '%') : 'the same'}.` : '';
+
 function workingCard() {
-  const v = verdict(), b = el('button', { type: 'button', className: 'ask', onclick: () => { location.hash = 'working'; } }, el('span', { className: 'title', textContent: 'Your answer' }), ...answer(v), el('span', { className: 'why', textContent: 'Why, and your numbers' }));
-  return el('section', { className: 'routine' }, b);
+  const v = verdict(), b = el('button', { type: 'button', className: 'ask', onclick: () => { location.hash = 'working'; } }, el('span', { className: 'title', textContent: 'Your answer' }), ...answer(v), v.before ? el('span', { className: 'ago', textContent: ahead(v.before) }) : null, el('span', { className: 'why', textContent: 'Why, and your numbers' }));
+  return el('section', { className: 'routine' }, b, trousers(v, renderList));
+}
+
+function before(b) {
+  const u = bodyUnit(data.unit), parts = [`strength ${b.pct ? signed(b.pct, '%').replace(' %', '%') : 'the same'} (the middle of ${b.n} lifts)`];
+  if (b.kg != null) parts.push(`weight ${Math.abs(b.kg) < 0.05 ? 'the same' : signed(showWeight(b.kg, data.unit), u.weight)}`);
+  if (b.cm != null) parts.push(`waist ${Math.abs(b.cm) < 0.05 ? 'the same' : signed(showWaist(b.cm, data.unit), u.waist)}`);
+  return `Since then: ${parts.join(', ')}. Under ${RULES.real}% for strength and ${showWaist(RULES.cm, data.unit)} ${u.waist} for your waist can be chance. This is worked out from your log, as if you had asked then.`;
 }
 
 function renderWorking() {
@@ -200,11 +223,15 @@ function renderWorking() {
   const rows = v.body.slice(-8).reverse();
   page.replaceChildren(
     el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: 'Your answer' }),
-    el('section', { className: 'routine answer ask' }, ...answer(v), el('p', { textContent: v.why })),
+    el('section', { className: 'routine answer ask' }, ...answer(v), el('p', { textContent: v.why }), trousers(v, renderWorking)),
+    ...(v.before ? [panel({ id: 'w-before', title: '4 weeks ago', when: `The answer was: ${v.before.answer}` }, el('p', { textContent: before(v.before) }))] : []),
     panel({ id: 'w-lifts', title: 'Your lifts', when: v.lifts.length ? `${v.up} stronger · ${v.steady} steady · ${v.down} weaker` : 'Too early to compare', fold: flip(unfolded, 'w-lifts') },
       el('div', {}, ...v.lifts.map(l => el('a', { className: 'liftline', href: '#lift/' + encodeURIComponent(l.id) }, el('span', { textContent: l.title }), chip(l)))),
       el('p', { className: 'small', textContent: `The average of your last sessions against as many first ones, up to 90 days back. The answer uses the middle of all your lifts, because one lift alone jumps up and down too much.${v.power.noise ? ` For you, one session is about ${Math.max(1, Math.round(v.power.noise))}% better or worse by chance.` : ''}${left > 0 ? ` ${left} more ${left === 1 ? 'lift has' : 'lifts have'} too few sessions.` : ''}` }),
       v.jumped.length ? el('p', { className: 'small', textContent: `Compared only from a sudden jump on, as that is usually another machine or setting: ${v.jumped.join(', ')}.` }) : ''),
+    ...(data.sets ? [panel({ id: 'w-sets', title: 'Your sets per week', when: 'Per muscle, last 4 weeks', fold: flip(unfolded, 'w-sets') },
+      el('div', {}, ...Object.entries(data.sets).sort((a, b) => a[1] - b[1]).map(([m, n]) => el('div', { className: 'liftline' }, el('span', { textContent: m[0].toUpperCase() + m.slice(1) }), el('span', { className: 'chip ' + (n >= 6 ? 'add' : n >= 4 ? 'stay' : 'lighter'), textContent: `${fmt(n)}` })))),
+      el('p', { className: 'small', textContent: 'Under 4: too little for most people to grow. From about 6: you grow. Around 10 is a good aim, over 20 is hardly worth it. A helping muscle counts half. These numbers come from studies on mostly young people, so take them as a starting point.' }))] : []),
     panel({ id: 'w-body', title: 'Your weight and waist', when: v.body.length ? 'From Hevy, or typed here' : 'Nothing yet', fold: flip(unfolded, 'w-body') },
       rows.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Date' }), el('th', { textContent: u.weight }), el('th', { textContent: `Waist, ${u.waist}` }), el('th', {}))),
         el('tbody', {}, ...rows.map(m => el('tr', {}, el('td', { textContent: day(m.date) }), el('td', { textContent: m.kg ? fmt(showWeight(m.kg, data.unit)) : '–' }), el('td', { textContent: m.cm ? fmt(showWaist(m.cm, data.unit)) : '–' }),
@@ -213,7 +240,7 @@ function renderWorking() {
       el('p', { className: 'small', textContent: 'Measure your waist at your navel, in the morning, relaxed. What you type stays in this browser and is not sent to Hevy.' }), form),
     panel({ id: 'w-rules', title: 'How it decides', when: 'The rules, in order', fold: flip(unfolded, 'w-rules') }, el('ol', { className: 'unsure' }, ...[
       '10 days or more without training: start lighter.', '2 or more of your lifts, and at least 4 in 10, drop a rep twice in a row: take an easy week.', `The middle of your lifts is up by more than chance (at least ${RULES.real}%): it works. Your waist then shows if you gain fat too.`,
-      `Waist: ${showWaist(RULES.cm, data.unit)} ${u.waist} or more counts. Weight: ${showWeight(RULES.kg, data.unit)} ${u.weight} or more counts. Less is measuring error.`, `Losing over ${RULES.fastLoss}% of your body weight a week is fast.`, `Steady for ${RULES.easyWeeks} weeks without a rest: an easy week may help.`].map(t => el('li', { textContent: t })))),
+      `Waist: ${showWaist(RULES.cm, data.unit)} ${u.waist} or more counts. Weight: ${showWeight(RULES.kg, data.unit)} ${u.weight} or more counts. Less is measuring error.`, `Losing over ${RULES.fastLoss}% of your body weight a week is fast.`, 'If it is not working: did you train less than before? Or does a muscle whose lift does not move get under 5 sets a week?', `Steady for ${RULES.easyWeeks} weeks without a rest: an easy week may help.`].map(t => el('li', { textContent: t })))),
     panel({ id: 'unsure-w', title: 'What your data can’t tell', when: '4 things to keep in mind', fold: flip(unfolded, 'unsure') }, el('ul', { className: 'unsure' }, ...[
       'Exactly how much is muscle and how much is fat. A waist is a sign, not a scan.', 'How much is skill. In the first months on a lift, a good part of the gain is learning the movement.', 'What you eat, how you sleep, an illness or a pregnancy.', 'What you want. If you are gaining or losing weight on purpose, read the answer with that in mind. This is not medical advice.'].map(t => el('li', { textContent: t })))));
   show('working');
@@ -271,59 +298,61 @@ function chart(r) {
 
 const clock = d => new Date(d).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 /** Sends to Hevy, or in the example to the made-up routine in memory. */
-async function change(routine, changes, undo) {
+async function change(routine, changes, undo, add = []) {
   if (demo) {
-    const done = apply(routine, changes, !undo);
+    const done = apply(routine, changes, !undo, add);
     if (!done) throw new Error('changed');
-    return { saved: done.skipped < changes.length, exact: true, skipped: done.skipped, routine: done.routine };
+    return { saved: done.skipped < changes.length + add.length, exact: true, skipped: done.skipped, routine: done.routine };
   }
   if (!(await session()).connected) throw new Error('reconnect');
-  return call('/api/routine/' + encodeURIComponent(routine.id), 'POST', { undo, updated_at: routine.updated_at, changes });
+  return call('/api/routine/' + encodeURIComponent(routine.id), 'POST', { undo, updated_at: routine.updated_at, changes, add });
 }
 const keep = r => { data.routines = data.routines.map(x => x.id === r.id ? r : x); };
 
 function renderSend(id, message) {
   const routine = data.routines.find(x => x.id === id);
   if (!routine || !data.send) { location.hash = ''; return; }
-  const page = $('send'), rows = preview(routine, results(), data.unit), sent = box.get('undo', id), u = data.unit;
+  const page = $('send'), rows = preview(routine, results(), data.unit), sent = box.get('undo', id), u = data.unit, warm = warmups(routine, results(), u), warmTick = el('input', { type: 'checkbox', id: 'warm' }), sets = warm.reduce((n, w) => n + w.sets.length, 0);
   const go = el('button', { type: 'submit', className: 'big' }), ticks = rows.map(r => el('input', { type: 'checkbox', checked: !unticked.has(tickKey(id, r.id)) }));
-  const count = () => { const n = ticks.filter(t => t.checked).length; go.disabled = !n; go.textContent = n ? `Send ${n} ${n === 1 ? 'weight' : 'weights'} to Hevy` : 'Nothing ticked'; };
+  const count = () => { const n = ticks.filter(t => t.checked).length, w = warmTick.checked ? sets : 0, parts = [n && `${n} ${n === 1 ? 'weight' : 'weights'}`, w && `${w} warm-up ${w === 1 ? 'set' : 'sets'}`].filter(Boolean); go.disabled = !parts.length; go.textContent = parts.length ? `Send ${parts.join(' and ')} to Hevy` : 'Nothing ticked'; };
+  warmTick.onchange = count;
   ticks.forEach((t, i) => { t.onchange = () => { const k = tickKey(id, rows[i].id); if (t.checked) unticked.delete(k); else unticked.add(k); count(); }; });
   count();
   const did = r => data.lifts.find(l => l.id === r.id).sessions.at(-1), said = x => { const w = Math.max(...x.sets.map(s => s.weight)); return `Last time: ${fmt(w)} ${u} × ${x.sets.filter(s => s.weight === w).map(s => s.reps).join(', ')}`; };
-  const form = el('form', {}, el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }), el('div', { className: 'picks' }, ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
+  const form = el('form', {}, rows.length ? el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }) : '', rows.length ? el('div', { className: 'picks' }, ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
     el('span', {}, r.title, el('small', { textContent: said(did(r)) + (r.lighterStay ? ' · your lighter sets stay as they are' : '') })),
-    el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` })))),
-  el('p', { className: 'small', textContent: 'Only these weights change, on your working sets. Warm-ups, reps, rest times and notes stay the same. Your old weights are kept in this browser, so you can undo.' }), go);
+    el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` })))) : '',
+  warm.length ? el('div', { className: 'picks' }, el('label', { className: 'pick' }, warmTick, el('span', {}, 'Add warm-up sets', ...warm.map(w => el('small', { textContent: `${w.title}: ${w.sets.map(s => `${fmt(s.weight)} ${u} × ${s.reps}`).join(', ')}` })), el('small', { textContent: 'For your first push, pull and leg lift, if they have none yet. In studies people did about as many reps without, so this is for a good start, not for more progress.' })))) : '',
+  el('p', { className: 'small', textContent: 'Nothing else changes: your own warm-ups, reps, rest times and notes stay the same. Your old weights are kept in this browser, so you can undo.' }), go);
   form.onsubmit = async e => {
     e.preventDefault();
     if (busy) return;
-    const changes = rows.filter((_, i) => ticks[i].checked).flatMap(r => r.changes);
+    const changes = rows.filter((_, i) => ticks[i].checked).flatMap(r => r.changes), add = warmTick.checked ? warm : [];
     busy = true; go.disabled = true; go.textContent = 'Sending…';
-    const lasting = box.set('undo', id, { at: new Date().toISOString(), title: routine.title, changes: joinUndo(sent, changes) });      // before sending, so Undo works even if the answer gets lost
+    const lasting = box.set('undo', id, { at: new Date().toISOString(), title: routine.title, ...joinUndo(sent, changes, Date.now(), add) });      // before sending, so Undo works even if the answer gets lost
     try {
-      const done = await change(routine, changes, false);
+      const done = await change(routine, changes, false, add);
       keep(done.routine);
       busy = false;
-      renderSend(id, (done.exact ? `Sent. Hevy now has your new weights in ${routine.title}.` : 'Sent, but something else in the routine also looks different now. Check it in Hevy, or press Undo.') + (lasting ? '' : ' This browser does not save data, so Undo works only until you close this page.'));
+      renderSend(id, (done.exact ? `Sent. Hevy now has your ${[changes.length && 'new weights', add.length && 'warm-up sets'].filter(Boolean).join(' and ')} in ${routine.title}.` : 'Sent, but something else in the routine also looks different now. Check it in Hevy, or press Undo.') + (lasting ? '' : ' This browser does not save data, so Undo works only until you close this page.'));
     } catch (err) { busy = false; await failed(id, err, sent); }
   };
-  const undo = sent && el('div', { className: 'card' }, el('h2', { textContent: 'Undo your last send' }), el('p', { textContent: `Sent ${clock(sent.at)}. Undo puts back the weights from before that, including anything else you sent in the 12 hours before. A weight you changed yourself since then stays.` }));
+  const undo = sent && el('div', { className: 'card' }, el('h2', { textContent: 'Undo your last send' }), el('p', { textContent: `Sent ${clock(sent.at)}. Undo puts back the weights from before that and takes out the warm-up sets we added, including anything else you sent in the 12 hours before. A weight you changed yourself since then stays.` }));
   if (undo) undo.append(el('button', { type: 'button', className: 'big second', textContent: 'Undo', onclick: async e => {
     if (busy) return;
     busy = true; e.target.disabled = true; e.target.textContent = 'Putting them back…';
     try {
-      const done = await change(routine, reverse(sent.changes), true);
+      const done = await change(routine, reverse(sent.changes), true, sent.add || []);
       if (done.routine) keep(done.routine);
       box.set('undo', id, null);
       busy = false;
       const n = done.skipped, was = `${n} ${n === 1 ? 'set was' : 'sets were'} changed since, so ${n === 1 ? 'it stays' : 'they stay'}.`;
-      renderSend(id, !done.saved ? 'Nothing to put back: these weights were already changed in Hevy.' : (done.exact ? 'Undone. Your old weights are back.' : 'Your old weights are back, but something else in the routine looks different. Check it in Hevy.') + (n ? ' ' + was : ''));
+      renderSend(id, !done.saved ? 'Nothing to put back: these weights were already changed in Hevy.' : (done.exact ? 'Undone. Your routine is as it was before.' : 'Your old weights are back, but something else in the routine looks different. Check it in Hevy.') + (n ? ' ' + was : ''));
     } catch (err) { busy = false; await failed(id, err, sent); }
   } }));
   page.replaceChildren(...[el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: 'Send to Hevy' }), el('p', { className: 'lead', textContent: `Your routine “${routine.title}”` }),
     message && el('p', { className: 'message', role: 'status', textContent: message }), undo,
-    rows.length ? form : el('p', { textContent: 'This routine already has your next weights.' })].filter(Boolean));
+    rows.length || warm.length ? form : el('p', { textContent: 'This routine already has your next weights.' })].filter(Boolean));
   show('send');
 }
 /** Not sent: Undo goes back to what it was. When nobody can say whether it was saved, the new Undo stays. */
@@ -391,7 +420,7 @@ addEventListener('hashchange', e => {
   scrollTo(0, deep.test(location.hash) ? 0 : listAt);
 });
 
-$('demo').onclick = () => { demo = true; box.clear(); unticked.clear(); notice(); fill(sample(), { unit: 'kg', send: true, routines: sampleRoutines(), body: sampleBody() }); render(); scrollTo(0, 0); };
+$('demo').onclick = () => { example(false); render(); scrollTo(0, 0); };
 function leave() {
   if (demo) box.clear();
   data = null; demo = false; opened = null; unfolded = new Set(['unsure']); unticked.clear();
@@ -400,6 +429,13 @@ function leave() {
   show('welcome');
   scrollTo(0, 0);
 }
+let stuck = false;
+function example(isStuck) {
+  demo = true; stuck = isStuck; opened = null; box.clear(); unticked.clear(); notice();
+  fill(stuck ? sampleStuck() : sample(), { unit: 'kg', send: true, routines: stuck ? stuckRoutines() : sampleRoutines(), body: stuck ? [] : sampleBody(), muscles: sampleMuscles() });
+  $('who').textContent = stuck ? 'Show someone it works for' : 'Show someone who is stuck';
+}
+$('who').onclick = () => { example(!stuck); history.replaceState(null, '', '/'); render(); scrollTo(0, 0); };
 $('exit').onclick = leave;
 $('menu').onclick = async () => {
   if (busy) return;

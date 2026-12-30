@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { working, jumpAt, change, tired, weightChange, waistChange, weeksOn, mergeBody, readWaist, showWaist, readWeight, showWeight } from '../web/working.js';
+import { working, since, weeklySets, rhythm, jumpAt, change, tired, weightChange, waistChange, weeksOn, mergeBody, readWaist, showWaist, readWeight, showWeight } from '../web/working.js';
 import { lifts, decide, lastBreak } from '../web/engine.js';
-import { sample, sampleBody } from '../web/sample.js';
+import { sample, sampleBody, sampleMuscles, sampleStuck } from '../web/sample.js';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z'), at = d => new Date(NOW - d * 864e5).toISOString(), date = d => at(d).slice(0, 10);
 // one lift per name, weekly; from and to = kg x reps at the start and in the last weeks
@@ -69,3 +69,24 @@ test('a lifter who gains nothing is rarely told Yes, and real progress is found'
   for (const c of [{ t: 0 }, { t: 0, every: 3.5 }, { t: 0, own: 0.05 }]) assert.ok((run(c, 400).Yes || 0) <= 5, JSON.stringify(c));
   assert.ok(run({ t: 4 }, 400).Yes >= 95); assert.ok((run({ t: -3 }, 400).Yes || 0) === 0);
 });
+
+test('trousers stand in for a missing waist, and a real number wins', () => {
+  const l = [up(1), up(2), flat(1), up(3)], t = (is, b = []) => working(l, D, b, NOW, { trousers: is });
+  assert.match(t('same').line, /trousers fit the same/); assert.match(t('same').todo, /^Nothing/); assert.equal(t('tighter').answer, 'Yes, but'); assert.match(t('looser').line, /got looser/); assert.match(t('tighter', body(null, [84, 84])).line, /waist stayed the same/);
+  assert.doesNotMatch(working([flat(1), flat(2), flat(3)], D, body([80, 77]), NOW, { trousers: 'tighter' }).todo, /less/);
+});
+test('why it is not working: fewer workouts first, then a muscle with too few sets', () => {
+  const F = [flat(1), flat(2), flat(3)], M = new Map([['flat1', ['lats', []]], ['flat2', ['chest', []]], ['flat3', ['chest', []]]]), say2 = (sets, dates = D) => working(F, dates, [], NOW, { sets, muscles: M });
+  let v = say2({ back: 3, chest: 12, calves: 1 }); assert.match(v.line, /Your back gets only 3 sets a week/); assert.match(v.todo, /Make it 6 sets a week for your back/);
+  assert.match(say2({ back: 10, chest: 12, calves: 1 }).todo, /4 weeks/, 'a muscle that has nothing to do with these lifts is not blamed'); assert.match(say2({ back: 0, chest: 12 }).todo, /4 weeks/);
+  const less = [...Array.from({ length: 18 }, (_, i) => at(30 + i * 2.8)), at(3), at(12), at(20), at(26)]; assert.deepEqual(Object.values(rhythm(less, NOW)).map(x => Math.round(x)), [1, 3]); v = say2({ back: 3, chest: 12 }, less); assert.match(v.line, /trained 1 times? a week lately, before that 2\.5|before that 3/); assert.match(v.todo, /Get back to/);
+  assert.equal(rhythm([at(3), at(10)], NOW), null); assert.equal(working([up(1), up(2), up(3)], D, [], NOW, { sets: { back: 1, chest: 1 }, muscles: M }).answer, 'Yes');
+});
+test('sets per week: main muscle 1, helper a half, no warm-ups, back counted once', () => {
+  const w = [3, 10, 17, 24].map(d => ({ start: at(d), exercises: [{ id: 'row', sets: [{ type: 'warmup', reps: 5 }, { type: 'normal', reps: 8 }, { type: 'failure', reps: 8 }, { type: 'normal', reps: 0 }] }] })).concat({ start: at(60), exercises: [] });
+  const s = weeklySets(w, new Map([['row', ['upper_back', ['biceps', 'lats']]]]), NOW); assert.equal(s.back, 2); assert.equal(s.biceps, 1); assert.equal(s.chest, 0);
+});
+test('4 weeks ago against now, from the log alone', () => {
+  const w = sample(NOW), b = since(lifts(w, 'kg'), w.map(x => x.start), sampleBody(NOW), NOW); assert.ok(b.pct > 0 && b.pct < 15); assert.ok(b.cm != null && b.kg > 0); assert.equal(since([up(1)], D, [], NOW), null); assert.ok(weeklySets(w, sampleMuscles(), NOW).chest > 0);
+});
+test('the stuck example is told why', () => { const w = sampleStuck(), m = sampleMuscles(), v = working(lifts(w, 'kg'), w.map(x => x.start), [], Date.now(), { sets: weeklySets(w, m, Date.now()), muscles: m }); assert.equal(v.answer, 'Holding'); assert.match(v.todo, /6 sets a week for your back/); });

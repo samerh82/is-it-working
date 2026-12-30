@@ -17,6 +17,12 @@ Your body weight alone can't tell muscle from fat. Your lifts, your body weight 
 | Steady or down | Weight going down fast | Eat a little more, or lose it more slowly |
 | Several drop at once | | You look tired: take an easy week |
 
+**No waist numbers?** One question replaces them for now: compared with 2 months ago, are your trousers looser, the same, or tighter?
+
+**When it is not working, it says why**, from your own log: fewer workouts than before, or a muscle whose lift does not move and gets too few sets ("Your back gets only 3 sets a week. Make it 6."). It also shows what the answer would have been 4 weeks ago, and what changed since.
+
+The example has two made-up lifters: one it works for, and one who is stuck.
+
 **How often is it wrong?** Measured on made-up lifters with known progress (`node tests/sim.js`): someone who gains nothing is told "Yes" in 1 to 3% of cases, 7% with very uneven days. Real progress of 4% a month is found every time, 2% a month in 60 to 77%. When it can't tell, it says "Holding" and how much can be chance.
 
 It says "too early" when there is too little to go on, ignores changes smaller than the measuring error, and does not count a sudden jump on a lift as strength: that is usually another machine. All in [`web/working.js`](web/working.js).
@@ -26,7 +32,7 @@ It says "too early" when there is too little to go on, ignores changes smaller t
 - **Last time next to next time** for every lift, one card per routine, with the reason, the exact sets it used, and what the data can't tell.
 - **Back after a break:** lighter with fewer sets, then step by step to your normal weight.
 - **It proposes a better rep range** when one weight step is too big for yours.
-- **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. Nothing changes in Hevy unless you press Send.
+- **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. If you like, with warm-up sets for your first push, pull and leg lift. Nothing changes in Hevy unless you press Send.
 - **No database.** No AI, no ads, no tracking.
 
 ## The rules
@@ -45,7 +51,7 @@ All in [`web/engine.js`](web/engine.js): plain arithmetic on your own workouts, 
 
 ## Your data
 
-The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts, routines, body weight and waist pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings, measurements you type in and the old weights for Undo stay in your browser. Permissions: `read-workout`, `read-body-measurement` (body weight and waist only), `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
+The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts, routines, body weight and waist pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings, measurements you type in and the old weights for Undo stay in your browser. Permissions: `read-workout`, `read-exercise` (which muscles an exercise trains), `read-body-measurement` (body weight and waist only), `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
 
 Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights, saves, reads it back and compares everything ([`web/routine.js`](web/routine.js)).
 

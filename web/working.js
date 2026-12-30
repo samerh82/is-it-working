@@ -81,15 +81,61 @@ export function weeksOn(dates) {
   return d.length ? Math.floor(days(start, d.at(-1)) / 7) : 0;
 }
 
+// ---- why it is not working ----
+const GROUP = { lats: 'back', upper_back: 'back', chest: 'chest', shoulders: 'shoulders', biceps: 'biceps', triceps: 'triceps', quadriceps: 'front thighs', hamstrings: 'hamstrings', glutes: 'glutes', calves: 'calves', abdominals: 'abs' };
+export const MUSCLES = [...new Set(Object.values(GROUP))];
+/** Working sets a week per muscle over the last 4 weeks: a full set for the main muscle, half a set for a helper. muscles: exercise id -> [main, helpers]. */
+export function weeklySets(workouts, muscles, now) {
+  const sum = Object.fromEntries(MUSCLES.map(m => [m, 0])), first = Math.min(...workouts.map(w => +new Date(w.start))), weeks = Math.min(4, Math.max(1, (now - first) / DAY / 7));
+  for (const w of workouts) if (days(w.start, now) <= 28) for (const x of w.exercises) {
+    const m = muscles.get(x.id), n = x.sets.filter(s => (s.type === 'normal' || s.type === 'failure') && s.reps > 0).length, part = {};
+    if (!m || !n) continue;
+    for (const h of m[1]) if (GROUP[h]) part[GROUP[h]] = 0.5;
+    if (GROUP[m[0]]) part[GROUP[m[0]]] = 1;
+    for (const [g, p] of Object.entries(part)) sum[g] += p * n / weeks;
+  }
+  return Object.fromEntries(Object.entries(sum).map(([k, x]) => [k, Math.round(x * 2) / 2]));
+}
+/** Workouts a week: the last 4 weeks against the 8 weeks before. null = too short a history. */
+export function rhythm(dates, now) {
+  const ago = dates.map(d => days(d, now)), count = (a, b) => ago.filter(x => x >= a && x < b).length, span = Math.min(84, Math.max(0, ...ago));
+  return span < 56 ? null : { now: count(0, 28) / 4, before: count(28, span + 0.01) / ((span - 28) / 7) };
+}
+const short = x => String(Math.round(x * 2) / 2);
+/** The most likely reason in the log, or null: fewer workouts than before, or too few sets for a muscle whose lift does not move. */
+function reason(list, dates, sets, muscles, now) {
+  const r = rhythm(dates, now);
+  if (r && r.now <= r.before * 0.7 && r.before - r.now >= 0.7) return { line: `You trained ${short(r.now)} times a week lately, before that ${short(r.before)}.`, todo: `Get back to ${Math.max(2, Math.round(r.before))} workouts a week.`, why: 'Your lifts changed when your rhythm did. Nothing else in your log changed as much.' };
+  if (!sets) return null;
+  const low = [...new Set(list.filter(l => l.trend !== 'up').map(l => GROUP[muscles.get(l.id)?.[0]]).filter(Boolean))].filter(m => sets[m] > 0 && sets[m] < 5).sort((a, b) => sets[a] - sets[b])[0];
+  if (!low) return null;
+  const many = /s$/.test(low) && !['biceps', 'triceps'].includes(low);
+  return { line: `Your ${low} ${many ? 'get' : 'gets'} only ${plural(sets[low], 'set')} a week.`, todo: `Make it 6 sets a week for your ${low}.`, why: `${sets[low] < 4 ? 'Under 4 hard sets a week is too little for most people to grow.' : 'About 4 sets a week mostly keeps what you have.'} From about 6 you grow, and around 10 is a good aim. ${low[0].toUpperCase() + low.slice(1)} is the muscle with the fewest sets among your lifts that do not move.` };
+}
+
+/** 4 weeks ago against now, worked out from the log itself: nothing needs to be remembered. */
+export function since(lifts, dates, body, now, back = 28) {
+  const then = now - back * DAY, past = lifts.map(l => ({ ...l, sessions: l.sessions.filter(s => +new Date(s.date) <= then) })).filter(l => l.sessions.length), old = working(past, dates.filter(d => +new Date(d) <= then), body.filter(m => +new Date(m.date) <= then), then);
+  const best = s => Math.max(0, ...s.sets.filter(x => x.reps <= 15).map(e1rm)), moved = lifts.filter(l => !/\bassisted\b/i.test(l.title)).map(l => {
+    const all = l.sessions.map(s => ({ date: s.date, best: best(s) })).filter(s => s.best), a = all.filter(s => +new Date(s.date) <= then).slice(-3), b = all.filter(s => +new Date(s.date) > then).slice(-3);
+    if (a.length < 2 || b.length < 2 || days(a[0].date, then) > 42 || jumpAt([...a, ...b].map(s => s.best))) return null;
+    return (average(b.map(s => s.best)) / average(a.map(s => s.best)) - 1) * 100;
+  }).filter(x => x != null);
+  if (moved.length < R.minLifts || old.answer === 'Too early to say') return null;
+  const at = (key, a, b) => body.filter(m => m[key] && +new Date(m.date) > a && +new Date(m.date) <= b).map(m => m[key]), kgA = at('kg', then - 14 * DAY, then), kgB = at('kg', now - 14 * DAY, now + DAY), cmA = at('cm', then - 45 * DAY, then), cmB = at('cm', then, now + DAY);
+  return { answer: old.answer, pct: Math.round(middle(moved)), n: moved.length, kg: kgA.length && kgB.length ? average(kgB) - average(kgA) : null, cm: cmA.length && cmB.length ? cmB.at(-1) - cmA.at(-1) : null };
+}
+
 /** { answer, line, todo, why, lifts, up, down, steady, weight, waist, tired, weeks } */
-export function working(lifts, dates, body, now = Date.now()) {
+export function working(lifts, dates, body, now = Date.now(), { trousers = null, sets = null, muscles = new Map() } = {}) {
   const jumped = lifts.filter(l => jumpAt(l.sessions.filter(s => days(s.date, now) <= R.lookBack).map(s => Math.max(0, ...s.sets.filter(x => x.reps <= 15).map(e1rm))).filter(Boolean))).map(l => l.title);
   const power = strength(lifts, now), list = power.list, n = list.length;
   const count = t => list.filter(l => l.trend === t).length, up = count('up'), down = count('down');
   const better = power.pct >= power.margin, worse = power.pct <= -power.margin, weight = weightChange(body, now), waist = waistChange(body, now), recent = lifts.filter(l => l.sessions.length >= 3 && days(l.sessions.at(-1).date, now) <= 14).length, worn = lifts.filter(l => tired(l, now)).map(l => l.title), weeks = weeksOn(dates);
   const off = dates.length ? Math.floor(days(dates.reduce((a, b) => new Date(a) > new Date(b) ? a : b), now)) : 0;
-  const lost = weight != null && weight.kg <= -R.kg, fat = waist != null && waist.cm >= R.cm && !lost, slim = waist != null && waist.cm <= -R.cm, fast = lost && weight.pctWeek <= -R.fastLoss;
-  const out = (answer, line, todo, why) => ({ answer, line, todo, why, lifts: list, power, up, down, steady: n - up - down, weight, waist, tired: worn, weeks, off, jumped });
+  const lost = weight != null && weight.kg <= -R.kg, feel = waist == null ? trousers : null, fat = (feel === 'tighter' || waist != null && waist.cm >= R.cm) && !lost, slim = feel === 'looser' || waist != null && waist.cm <= -R.cm, fast = lost && weight.pctWeek <= -R.fastLoss;
+  const out = (answer, line, todo, why) => ({ answer, line, todo, why, lifts: list, power, up, down, steady: n - up - down, weight, waist, tired: worn, weeks, off, jumped, feel, sets });
+  const grew = feel ? 'your trousers got tighter' : 'your waist grew', body3 = { slim: feel ? 'your trousers got looser' : 'your waist got smaller', same: feel ? 'your trousers fit the same' : 'your waist stayed the same' };
   const easy = 'Take an easy week: the same weights, half the sets.', eatMore = 'Eat a little more, or lose weight more slowly.';
 
   if (off >= 10) return out('Welcome back', `Your last workout was ${off} days ago.`, 'Start lighter. The weights below already do.', 'A short break costs little strength. Hard sets straight away are what makes you sore, so the first workouts are lighter and shorter.');
@@ -98,16 +144,19 @@ export function working(lifts, dates, body, now = Date.now()) {
   const pct = Math.abs(Math.round(power.pct));
   if (better) {
     const l = `You are about ${pct}% stronger`;
-    if (fat) return out('Yes, but', `${l}, and your waist grew too.`, 'Fine if you are gaining on purpose. If not, eat a little less.', 'Stronger lifts say you are building muscle. A growing waist says part of the new weight is fat.');
-    if (waist == null) return out('Yes', `${l}.`, 'Keep going, and measure your waist once a month.', 'Stronger lifts are a good sign. Your waist would show whether you are also gaining fat: if it stays the same, it is mostly muscle.');
-    return out('Yes', `${l}, and your waist ${slim ? 'got smaller' : 'stayed the same'}.`, 'Nothing. Keep going.', slim ? 'Stronger with a smaller waist: you are gaining strength while losing fat. Your body weight alone would not show this.' : 'Stronger with the same waist is the best everyday sign of muscle, whatever your body weight does.');
+    if (fat) return out('Yes, but', `${l}, and ${grew} too.`, 'Fine if you are gaining on purpose. If not, eat a little less.', 'Stronger lifts say you are building muscle. A growing waist says part of the new weight is fat.');
+    if (waist == null && !feel) return out('Yes', `${l}.`, 'Keep going, and measure your waist once a month.', 'Stronger lifts are a good sign. Your waist would show whether you are also gaining fat: if it stays the same, it is mostly muscle.');
+    return out('Yes', `${l}, and ${slim ? body3.slim : body3.same}.`, 'Nothing. Keep going.', slim ? 'Stronger with a smaller waist: you are gaining strength while losing fat. Your body weight alone would not show this.' : 'Stronger with the same waist is the best everyday sign of muscle, whatever your body weight does.');
   }
+  const cause = lost ? null : reason(list, dates, sets, muscles, now);
+  if (worse && cause) return out('Not now', `You are about ${pct}% weaker. ${cause.line}`, cause.todo, cause.why);
   if (worse) return lost ? out('Not now', `You are about ${pct}% weaker, and you lost weight.`, eatMore, 'Losing weight and strength together often means you lose muscle too.')
     : out('Not now', `You are about ${pct}% weaker.`, 'Look at your sleep, food and rest first.', 'When most lifts go down, the cause is rarely one exercise.');
   const hold = `Your lifts hold steady (${power.pct > 0 ? '+' : power.pct < 0 ? '−' : ''}${pct}%; under ${Math.round(power.margin)}% can be chance)`;
   if (fast) return out('Holding', 'Your lifts hold while you lose weight, but quickly.', eatMore, `You lose about ${Math.abs(weight.pctWeek).toFixed(1)}% of your body weight a week. Slower makes it easier to keep your muscle.`);
-  if (lost || slim) return out('Yes', `Your lifts hold while ${slim ? 'your waist gets smaller' : 'you lose weight'}.`, 'Nothing. Keep going.', 'Keeping your strength while losing fat is what you want: it means you keep your muscle.');
-  if (fat) return out('Not really', `${hold}, but your waist grew.`, 'Eat a little less, or it is mostly fat.', 'More weight without more strength is usually not muscle.');
+  if (lost || slim) return out('Yes', `Your lifts hold while ${slim ? feel ? 'your trousers get looser' : 'your waist gets smaller' : 'you lose weight'}.`, 'Nothing. Keep going.', 'Keeping your strength while losing fat is what you want: it means you keep your muscle.');
+  if (fat) return out('Not really', `${hold}, but ${grew}.`, 'Eat a little less, or it is mostly fat.', 'More weight without more strength is usually not muscle.');
+  if (cause) return out('Holding', `${hold}. ${cause.line}`, cause.todo, cause.why);
   if (weeks >= R.easyWeeks) return out('Holding', `${hold}, after ${weeks} weeks without a break.`, easy, 'After about 8 weeks without a rest, an easy week can help you move again. If you feel fresh, skip it.');
   return out('Holding', `${hold}.`, 'Keep going, and look again in 4 weeks.', 'After the first months, slow progress is normal.');
 }

@@ -38,25 +38,67 @@ function find(routine, c) {
   for (const x of routine.exercises || []) if (x.exercise_template_id === c.id && ++n === c.nth) return x.sets?.[c.set];
 }
 
+// Warm-up sets: one fairly heavy set on the first push and the first pull, two on the first leg lift, none on the rest.
+const PLAN = { push: [[0.75, 4]], pull: [[0.75, 4]], leg: [[0.5, 5], [0.75, 3]] };
+export function pattern(title) {
+  if (/leg press|squat|deadlift|lunge|hip thrust/i.test(title)) return 'leg';
+  if (/\brow\b|pull ?-?down|pull ?-?up|chin ?-?up/i.test(title) && !/upright|straight arm/i.test(title)) return 'pull';
+  if (/(bench|chest|shoulder|overhead|incline|decline|military|floor|arnold).*press|press.*(chest|shoulder)/i.test(title)) return 'push';
+  return null;
+}
+/** The warm-up sets a routine could get. Lifts that already have some are left alone. Weights go down to one the gym has. */
+export function warmups(routine, results, unit) {
+  const by = new Map(results.map(r => [r.id, r])), count = {}, seen = new Set(), out = [];
+  for (const x of routine.exercises) {
+    const id = x.exercise_template_id, nth = count[id] = (count[id] ?? -1) + 1, kind = pattern(x.title), r = by.get(id);
+    if (!kind || seen.has(kind) || /assisted/i.test(x.title)) continue;
+    seen.add(kind);                                                    // also when it has warm-ups already: the first one is taken care of
+    if (x.sets.some(s => s.type === 'warmup')) continue;
+    const top = Math.max(0, ...x.sets.filter(WORK).map(s => s.weight_kg || 0)), work = r && !r.old && r.weight != null ? r.weight : top ? toUnit(top, unit) : 0, bar = /barbell/i.test(x.title) ? (unit === 'lbs' ? 45 : 20) : 0, step = r?.step || (unit === 'lbs' ? 5 : 2.5), sets = [];
+    if (!work) continue;
+    for (const [part, reps] of work <= (unit === 'lbs' ? 45 : 20) ? PLAN[kind].slice(-1) : PLAN[kind]) {
+      const w = Math.round((work - Math.ceil(work * (1 - part) / step - 1e-9) * step) * 100) / 100;       // whole steps below the working weight
+      if (w > Math.max(unit === 'lbs' ? 11 : 5, bar - 1e-9) && w < work && !sets.some(s => s.weight === w)) sets.push({ weight: w, kg: toKg(w, unit), reps });
+    }
+    if (sets.length) out.push({ id, nth, title: x.title, len: x.sets.length, sets });
+  }
+  return out;
+}
+const asSet = s => ({ type: 'warmup', weight_kg: s.kg, reps: s.reps, rep_range: { start: s.reps, end: null } });
+const isOurs = (sets, add) => add.sets.every((a, i) => sets[i]?.type === 'warmup' && same(sets[i].weight_kg, a.kg) && (sets[i].reps ?? sets[i].rep_range?.start) === a.reps);
+
 /** A copy of the routine with the changes in it. Strict (sending): any surprise gives null. Not strict (undo): sets that were edited since are left alone and counted. */
-export function apply(routine, changes, strict) {
-  const next = structuredClone(routine); let skipped = 0;
+export function apply(routine, changes, strict, add = []) {
+  const next = structuredClone(routine), shift = new Map(); let skipped = 0;
+  const lift = a => { let n = -1; return next.exercises.find(x => x.exercise_template_id === a.id && ++n === a.nth); };
+  if (!strict) for (const a of add) {                                  // undo: our warm-ups go first, so the other sets are back in their old places
+    const x = lift(a);
+    if (x && isOurs(x.sets, a)) x.sets.splice(0, a.sets.length);
+    else { skipped++; if (x && x.sets.length > a.len) shift.set(a.id + ' ' + a.nth, x.sets.length - a.len); }
+  }
   for (const c of changes) {
-    const s = find(next, c);
+    const s = find(next, shift.size ? { ...c, set: c.set + (shift.get(c.id + ' ' + c.nth) || 0) } : c);
     if (s && same(s.weight_kg, c.from)) s.weight_kg = c.to;
     else if (strict) return null;
     else skipped++;
+  }
+  if (strict) for (const a of add) {
+    const x = lift(a);
+    if (!x || x.sets.length !== a.len || x.sets.some(s => s.type === 'warmup')) return null;
+    x.sets.unshift(...a.sets.map(asSet));
   }
   return { routine: next, skipped };
 }
 export const reverse = changes => changes.map(c => ({ ...c, from: c.to, to: c.from }));
 
 /** Undo data for a new send. Sends within 12 hours count as one, so a second send does not lose the first one's old weights. */
-export function joinUndo(before, changes, now = Date.now()) {
-  if (!before || now - new Date(before.at) > 12 * 3600e3) return changes;
+export function joinUndo(before, changes, now = Date.now(), add = []) {
+  if (!before || now - new Date(before.at) > 12 * 3600e3) return { changes, add };
+  const added = before.add || [], ours = c => added.find(a => a.id === c.id && a.nth === c.nth)?.sets.length || 0;
+  changes = changes.map(c => ({ ...c, set: c.set - ours(c) }));          // places are counted without the warm-ups we added earlier
   const key = c => [c.id, c.nth, c.set].join(), old = new Map(before.changes.map(c => [key(c), c]));
   const joined = changes.map(c => { const o = old.get(key(c)); old.delete(key(c)); return o && same(o.to, c.from) ? { ...c, from: o.from } : c; });
-  return [...old.values(), ...joined];
+  return { changes: [...old.values(), ...joined], add: [...added, ...add] };
 }
 
 /** Hevy replaces the whole routine on every save, so everything it gave us goes back. */
@@ -75,7 +117,7 @@ export function body(r) {
 
 /** True when two versions of a routine are the same in everything a person can see. */
 export function equal(a, b) {
-  const skip = new Set(['updated_at', 'created_at']);
+  const skip = new Set(['updated_at', 'created_at', 'index']);         // index: only the place, and that is compared anyway
   const eq = (x, y, k, inNotes) => {
     if (typeof x === 'number' && typeof y === 'number') return Math.abs(x - y) < 0.02;
     if (x == null || y == null || typeof x !== 'object' || typeof y !== 'object') return (x ?? null) === (y ?? null);

@@ -117,6 +117,16 @@ test('Hevy refuses, breaks, is unreadable afterwards, or changes more than asked
   c.hevy.st.failReadBack = true; assert.equal(await err(), 'unsure'); c.hevy.st.failReadBack = false;
   const d = await ready(t); d.hevy.st.spoil = true; const x = await (await d.change(false, BENCH, (await d.routine()).updated_at)).json(); assert.equal(x.saved, true); assert.equal(x.exact, false);
 });
+test('warm-up sets go in and come out again through the server', async t => {
+  const c = await ready(t), r = await c.routine(), before = structuredClone(c.hevy.st.routines[0]), add = [{ id: 'ohp', nth: 0, len: 3, sets: [{ kg: 15, reps: 4, weight: 15 }] }];
+  const d = await (await c.call('POST', '/api/routine/r-push', { data: { undo: false, changes: [], add, updated_at: r.updated_at } })).json(); assert.equal(d.saved, true); assert.equal(d.exact, true); assert.equal(c.hevy.st.routines[0].exercises[1].sets.length, 4); assert.equal(c.hevy.st.routines[0].exercises[1].sets[0].type, 'warmup');
+  assert.equal((await (await c.call('POST', '/api/routine/r-push', { data: { undo: true, changes: [], add } })).json()).exact, true); assert.ok(equal(before, c.hevy.st.routines[0]));
+  for (const bad of [[{ ...add[0], sets: [] }], [{ ...add[0], sets: [{ kg: -1, reps: 4 }] }], [{ ...add[0], sets: [{ kg: 5, reps: 0 }] }], [{ ...add[0], id: '../x' }], 'x']) assert.equal((await c.call('POST', '/api/routine/r-push', { data: { undo: false, changes: [], add: bad, updated_at: '' } })).status, 400);
+});
+test('muscles of the exercises, and no problem without that permission', async t => {
+  const c = await ready(t); assert.deepEqual((await (await c.call('GET', '/api/muscles?page=1')).json()).muscles[0], ['bench', 'chest', ['triceps', 'shoulders']]);
+  c.hevy.st.fail['/v1/exercise_templates'] = 403; assert.deepEqual(await (await c.call('GET', '/api/muscles?page=1')).json(), { pages: 0, muscles: [] });
+});
 test('sending: switched off, foreign site, bad input, missing routine, late token', async t => {
   const c = await ready(t), r = await c.routine();
   assert.equal((await c.change(false, BENCH, r.updated_at, { origin: 'https://evil.example' })).status, 403);
