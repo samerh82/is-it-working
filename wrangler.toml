@@ -5,8 +5,11 @@ send_metrics = false
 workers_dev = true
 preview_urls = false
 
+[build]
+command = "node build.js"
+
 [assets]
-directory = "./public"
+directory = "./dist"
 binding = "ASSETS"
 
 # Set with `wrangler secret put NAME`, never here:

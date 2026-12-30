@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lifts, decide, toUnit, guessStep, guessRange } from '../public/engine.js';
-import { propose } from '../public/engine.js';
-import { sample, sampleRoutines } from '../public/sample.js';
-import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo } from '../public/routine.js';
+import { lifts, decide, toUnit, guessStep, guessRange } from '../web/engine.js';
+import { propose } from '../web/engine.js';
+import { sample, sampleRoutines } from '../web/sample.js';
+import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo } from '../web/routine.js';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 // rows: [days ago, [[kg, reps, type?, rpe?], ...]]

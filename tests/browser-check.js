@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { equal } from '../public/routine.js';
+import { equal } from '../web/routine.js';
 import { devServer } from './dev-server.js';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright-core');
 const out = process.argv[2], app = await devServer(0, { unit: 'lbs' });
@@ -12,7 +12,7 @@ try {
   for (const colorScheme of ['light', 'dark']) {
     const page = await (await browser.newContext({ viewport: { width: 384, height: 832 }, deviceScaleFactor: 2, colorScheme })).newPage(), bad = [];
     page.on('console', m => m.type() === 'error' && bad.push(m.text())); page.on('pageerror', e => bad.push(e.message)); page.on('dialog', d => d.accept());
-    const shot = async n => { assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), n + ' scrolls sideways'); if (out) await page.screenshot({ path: `${out}/${n}-${colorScheme}.png`, fullPage: true }); };
+    const shot = async n => { assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), n + ' scrolls sideways'); assert.doesNotMatch(await page.innerText('body'), /undefined|NaN|null|\[object/, n); if (out) await page.screenshot({ path: `${out}/${n}-${colorScheme}.png`, fullPage: true }); };
     await page.goto(app.url); await page.locator('#welcome').waitFor(); await shot('1-welcome');
     await page.click('#demo'); await page.locator('.lift').first().waitFor(); await shot('2-list');
     await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.locator('#why h1').waitFor(); assert.match(await page.locator('.hero .next').innerText(), /82\.5 kg/); await shot('3-why');

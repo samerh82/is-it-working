@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { seal, open } from '../src/worker.js';
 import { fakeHevy } from './fake-hevy.js';
-import { equal, reverse } from '../public/routine.js';
+import { equal, reverse } from '../web/routine.js';
 
 const O = 'https://app.example';
 async function client(t, options) {

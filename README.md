@@ -21,13 +21,13 @@ An independent companion app for [Hevy](https://www.hevyapp.com). It reads the w
 | Low reps after a jump of more than 10%, or after 21 days off | Same weight |
 | More weight earned, but 21 or more days ago | Repeat the old weight first |
 
-All in [`public/engine.js`](public/engine.js): plain arithmetic on your own workouts, never compared with other people's. Bodyweight, timed, cardio and assisted exercises are not covered.
+All in [`web/engine.js`](web/engine.js): plain arithmetic on your own workouts, never compared with other people's. Bodyweight, timed, cardio and assisted exercises are not covered.
 
 ## Your data
 
 The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts and routines pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings and the old weights for Undo stay in your browser. Permissions: `read-workout`, `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
 
-Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights, saves, reads it back and compares everything ([`public/routine.js`](public/routine.js)).
+Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights, saves, reads it back and compares everything ([`web/routine.js`](web/routine.js)).
 
 ## Run it
 

@@ -1,6 +1,6 @@
 // A made-up Hevy for tests: OAuth with single-use refresh tokens, profile, paged workouts.
 import http from 'node:http';
-import { sample, sampleRoutines } from '../public/sample.js';
+import { sample, sampleRoutines } from '../web/sample.js';
 
 export function fakeHevy({ unit = 'kg', count = null } = {}) {
   const st = { access: new Set(), refresh: new Set(), codes: new Set(), n: 0, fail: {}, calls: [], expires: 3600 };

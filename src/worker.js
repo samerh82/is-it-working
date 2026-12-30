@@ -1,4 +1,4 @@
-import { apply, body, equal } from '../public/routine.js';
+import { apply, body, equal } from '../web/routine.js';
 
 // Connects a browser to Hevy. There is no database: the tokens live in an encrypted cookie in the user's own browser.
 const SESSION = '__Host-session', STATE = '__Host-state', DAYS = 30, MAX_PAGE = 5;
