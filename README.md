@@ -67,4 +67,4 @@ npm run demo
 node tests/browser-check.js
 ```
 
-To deploy your own: create an OAuth app at [developers.hevy.com](https://developers.hevy.com) with the redirect address `https://<your address>/oauth/callback`, set the secrets named in `wrangler.toml` with `npx wrangler secret put`, then `npm run deploy`. Sending is off until the variable `SEND` is `on`.
+To deploy your own: create an OAuth app at [developers.hevy.com](https://developers.hevy.com) with the redirect address `https://<your address>/oauth/callback`, set the secrets named in `wrangler.toml` with `npx wrangler secret put`, then `npm run deploy`. The variable `SEND` in `wrangler.toml` turns sending on or off.
