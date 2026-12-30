@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lifts, decide, toUnit, guessStep, guessRange } from '../public/engine.js';
-import { propose, kindOf } from '../public/engine.js';
+import { propose } from '../public/engine.js';
 import { sample, sampleRoutines } from '../public/sample.js';
 import { preview, apply, reverse, routineRange, body, toKg, joinUndo } from '../public/routine.js';
 
@@ -66,15 +66,12 @@ test('any mix of sets gives a sane answer', () => {
   }
 });
 
-test('proposed ranges follow the style and the kind of lift', () => {
-  assert.equal(kindOf('Squat (Barbell)'), 'big'); assert.equal(kindOf('Leg Extension (Machine)'), 'small'); assert.equal(kindOf('Bench Press (Dumbbell)'), 'mid'); assert.equal(kindOf('كتف'), 'mid');
-  assert.deepEqual(propose('Squat (Barbell)', 'heavy', 100, 2.5).range, [3, 6]); for (const t of ['Squat (Barbell)', 'Lat Pulldown', 'Leg Extension']) assert.equal(new Set(['heavy', 'middle', 'light'].map(g => String(propose(t, g, 100, 1).range))).size, 3);
-  assert.deepEqual(propose('Leg Extension (Machine)', 'light', 60, 2.5).range, [12, 20]);
+test('a range is proposed only when one weight step is too big for it', () => {
+  assert.equal(propose([5, 8], 80, 2.5), null); assert.equal(propose([6, 10], 20, 2.5), null);
+  const p = propose([8, 12], 10, 2.5); assert.deepEqual(p.range, [8, 16]); assert.match(p.why, /25% heavier.*about 8 reps.*under 8/);
+  assert.deepEqual(propose([10, 15], 1, 5).range, [10, 30]); assert.equal(propose([20, 30], 1, 5), null);
 });
-test('a coarse weight step widens the proposal, within reason', () => {
-  const r = propose('Lateral Raise (Dumbbell)', 'middle', 10, 2.5); assert.deepEqual(r.range, [10, 18]); assert.match(r.why.join(' '), /25%/);
-  assert.equal(propose('Lateral Raise', 'middle', 1, 5).range[1], 30);
-});
+test('using the proposal settles it: no second proposal follows', () => { for (let w = 1; w < 60; w++) for (const st of [1, 2.5, 5]) { const p = propose([8, 12], w, st); if (p) assert.equal(propose(p.range, w, st), null); } });
 test('range: yours, then the routine, then a guess', () => {
   const R = sampleRoutines()[0]; assert.deepEqual(routineRange(R, 'bench'), [5, 8]); assert.equal(routineRange(R, 'ohp'), null); assert.equal(routineRange(undefined, 'x'), null);
   assert.equal(run([[9, x3(80, 7)], [2, x3(80, 8)]], { rangeFrom: 'routine' }).rangeFrom, 'routine'); assert.equal(decide(make([[9, x3(80, 7)], [2, x3(80, 8)]]), { now: NOW }).rangeFrom, 'sets');
