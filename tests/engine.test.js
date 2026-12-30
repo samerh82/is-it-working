@@ -54,7 +54,7 @@ test('the same lift twice in one workout is one session', () => {
   const s = new Date(NOW - 864e5).toISOString(), e = { id: 'x', title: 'Row', sets: [{ kg: 50, reps: 8, type: 'normal' }] };
   assert.equal(lifts([{ title: 'A', start: s, exercises: [e, e] }], 'kg')[0].sessions.length, 1);
 });
-test('the example shows every kind of answer', () => assert.deepEqual([...new Set(lifts(sample(), 'kg').map(l => decide(l).verdict))].sort(), ['add', 'lighter', 'stay', 'unknown']));
+test('the example shows every kind of answer', () => assert.deepEqual([...new Set(lifts(sample(), 'kg').map(l => decide(l, { range: routineRange(sampleRoutines().find(r => r.id === l.routine), l.id) || undefined }).verdict))].sort(), ['add', 'lighter', 'stay', 'unknown']));
 test('any mix of sets gives a sane answer', () => {
   let seed = 7; const rnd = n => (seed = seed * 16807 % 2147483647) % n;
   for (let i = 0; i < 3000; i++) {
@@ -69,7 +69,7 @@ test('any mix of sets gives a sane answer', () => {
 test('a range is proposed only when one weight step is too big for it', () => {
   assert.equal(propose([5, 8], 80, 2.5), null); assert.equal(propose([6, 10], 20, 2.5), null);
   const p = propose([8, 12], 10, 2.5); assert.deepEqual(p.range, [8, 16]); assert.match(p.why, /25% heavier.*about 8 reps.*under 8/);
-  assert.deepEqual(propose([10, 15], 1, 5).range, [10, 30]); assert.equal(propose([20, 30], 1, 5), null);
+  assert.equal(propose([10, 15], 1, 5), null); assert.equal(propose([15, 20], 4, 2.5), null); assert.equal(propose([20, 30], 1, 5), null);
 });
 test('using the proposal settles it: no second proposal follows', () => { for (let w = 1; w < 60; w++) for (const st of [1, 2.5, 5]) { const p = propose([8, 12], w, st); if (p) assert.equal(propose(p.range, w, st), null); } });
 test('range: yours, then the routine, then a guess', () => {
@@ -146,4 +146,19 @@ test('a weight you already raised in your routine counts, not our guess of the s
   r = run([[9, x3(60, 7)], [2, x3(60, 7)]], { planned: 65 }); assert.equal(r.verdict, 'stay'); assert.equal(r.weight, 60);
   const rt = { exercises: [{ exercise_template_id: 'x', sets: [{ type: 'warmup', weight_kg: 90 }, { type: 'normal', weight_kg: 60 }, { type: 'normal', weight_kg: 65 }] }] };
   assert.equal(routineTop(rt, 'x', 'kg'), 65); assert.equal(routineTop(rt, 'y', 'kg'), null); assert.equal(routineTop(undefined, 'x', 'kg'), null); assert.equal(routineTop(rt, 'x', 'lbs'), toUnit(65, 'lbs'));
+});
+
+test('light dumbbells: small steps, one rep short is no failure, never 30 reps', () => {
+  const o = { step: undefined }, fly = (reps, extra) => run([[9, x3(4, reps)], [2, x3(4, reps)]], { ...o, range: [15, 20], ...extra });
+  let r = fly(14); assert.equal(r.verdict, 'stay'); assert.equal(r.weight, 4); assert.equal(r.step, 1); assert.ok(!r.proposal || r.proposal.range[1] <= 20);
+  r = fly(10); assert.equal(r.verdict, 'lighter'); assert.equal(r.weight, 3);
+  r = fly(10, { step: 2.5 }); assert.equal(r.verdict, 'stay'); assert.equal(r.weight, 4); assert.match(r.reason, /far too light/);
+  r = run([[9, x3(6.15, 15)], [2, x3(6.15, 15)]], { ...o, range: [15, 15] }); assert.equal(r.verdict, 'add'); assert.equal(r.weight, 7.15);
+  r = run([[9, x3(5, 4)], [2, x3(5, 4)]], { ...o, range: [5, 8] }); assert.equal(r.verdict, 'lighter');                       // low reps: one short still counts
+  assert.equal(run([[9, x3(15, 10)], [2, x3(15, 10)]], { ...o, unit: 'kg' }).step, 2.5);
+});
+test('a guessed range is no target you missed', () => {
+  const g = rows => run(rows, { range: undefined, step: undefined });
+  let r = g([[30, x3(3, 18)], [23, x3(3, 18)], [16, x3(3, 18)], [9, x3(4, 12)], [2, x3(4, 12)]]); assert.equal(r.verdict, 'stay'); assert.match(r.reason, /New weight/);
+  r = g([[30, x3(4, 18)], [23, x3(4, 18)], [16, x3(4, 18)], [9, x3(4, 12)], [2, x3(4, 12)]]); assert.equal(r.verdict, 'lighter'); assert.equal(r.weight, 3);
 });

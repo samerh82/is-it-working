@@ -2,7 +2,7 @@
 export const LB = 2.2046226218;
 const DAY = 86400000;
 const RANGES = [[3, 5], [5, 8], [6, 10], [8, 12], [10, 15], [15, 20], [20, 30]];
-export const LIMITS = { breakDays: 21, staleDays: 60, retiredDays: 28, jump: 0.10, dropBy: 0.10, sessions: 8 };
+export const LIMITS = { breakDays: 21, staleDays: 60, retiredDays: 28, jump: 0.10, dropBy: 0.10, maxDrop: 0.25, maxReps: 20, sessions: 8 };
 
 const round = x => Math.round(x * 100) / 100;
 export const fmt = x => String(round(x));
@@ -57,10 +57,13 @@ export function guessStep(sessions) {
   return best && best[1] >= 2 && best[0] <= tops.at(-1) * 0.2 ? best[0] : null;
 }
 
-/** A wider range when one weight step costs more reps than the range holds (about one rep per 3% of weight); null when the range already fits. */
+/** The usual step when the log does not show one: light dumbbells go up in small steps. */
+export const commonStep = (weight, unit) => unit === 'lbs' ? (weight < 20 ? 2.5 : 5) : weight < 10 ? 1 : 2.5;
+
+/** A wider range when one weight step costs more reps than the range holds (about one rep per 3% of weight); null when the range already fits, or when it would take more than 20 reps. */
 export function propose([lo, hi], weight, step) {
-  const jump = step / weight, lost = Math.round(jump / 0.03), top = Math.min(lo + lost, 30);
-  if (top <= hi) return null;
+  const jump = step / weight, lost = Math.round(jump / 0.03), top = lo + lost;
+  if (top <= hi || top > LIMITS.maxReps) return null;
   return { range: [lo, top], why: `The next weight is ${Math.round(jump * 100)}% heavier here. That usually costs about ${lost} reps, so with ${span([lo, hi])} you would drop under ${lo}. Build up to ${top} reps first, and you stay in your range after adding weight.` };
 }
 
@@ -100,7 +103,7 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
   const [lo, hi] = range || guessRange(sessions);
-  const st = step || guessedStep || (unit === 'lbs' ? 5 : 2.5);
+  const st = step || guessedStep || commonStep(t.weight, unit);
   const usual = sets || median((prev ? sessions.slice(0, -1) : sessions).map(s => top(s).sets.length));
   const days = Math.floor((now - new Date(last.date)) / DAY);
   const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, sets: usual, setsFrom: sets ? 'routine' : 'sets', rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose([lo, hi], t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: Math.floor(((newest ?? now) - new Date(last.date)) / DAY) > LIMITS.staleDays };
@@ -117,7 +120,7 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
     return done('back', back.weight, [lo, hi], `${back.off} days off. ${back.of > 1 ? `Step ${back.step} of ${back.of} back to` : 'Next time you are back at'} ${fmt(back.base)} ${u}.`, rule);
   }
   const enough = t.sets.length >= usual, reached = t.sets.every(s => s.reps >= hi);
-  const p = top(prev), missed = x => x.sets[0].reps < lo;
+  const p = top(prev), missed = x => x.sets[0].reps < lo - Math.floor(lo / 10);      // 14 of 15 is not a miss, 4 of 5 is
   const gap = Math.floor((new Date(last.date) - new Date(prev.date)) / DAY);
   const w = fmt(t.weight);
 
@@ -126,6 +129,9 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
     if (gap >= LIMITS.breakDays) return done('stay', t.weight, [lo, hi], `Low reps are normal after ${gap} days off. Same weight again.`, rule);
     if (missed(p) && p.weight === t.weight) {
       const x = lighter(t.weight, st);
+      // A guessed range is no target you missed, unless you did reach it before at this weight.
+      if (!range && !sessions.slice(0, -2).some(s => top(s).weight >= t.weight && !missed(top(s)))) return done('stay', t.weight, [lo, hi], `New weight for you. Stay at ${w} ${u} and add a rep where you can.`, 'We only guess your rep range, so fewer reps at a new weight do not mean it is too heavy.');
+      if (x < t.weight * (1 - LIMITS.maxDrop) - 1e-9) return done('stay', t.weight, [lo, hi], `Under ${lo} reps twice, but the next lighter weight is far too light. Stay at ${w} ${u} and add a rep where you can.`, rule + ' A drop of more than a quarter would be too much.');
       return x < t.weight ? done('lighter', x, [lo, hi], `Under ${lo} reps on the first set, twice in a row at ${w} ${u}.`, rule)
         : done('stay', t.weight, [lo, hi], 'Under your range twice, and there is no lighter step to go to.', rule);
     }

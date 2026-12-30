@@ -45,6 +45,8 @@ It says "too early" when there is too little to go on, ignores changes smaller t
 | Some sets are still under it | Same weight, add reps |
 | First set under the range, once | Same weight: one off day proves nothing |
 | First set under the range, twice in a row at the same weight | About 10% lighter |
+| The same, but the next lighter weight is over a quarter less, or the range is only our guess and the weight is new to you | Same weight, add reps |
+| One rep short in a range that starts at 10 or more | Not counted as a miss |
 | Low reps after a jump of more than 10%, or after 21 days off | Same weight |
 | More weight earned, but 21 or more days ago | Repeat the old weight first |
 | 10 days or more without any training | 5 to 30% lighter by the length of the break, then back in steps |
