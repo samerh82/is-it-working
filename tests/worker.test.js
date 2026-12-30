@@ -142,3 +142,6 @@ test('body measurements: date, weight and waist only; no access is no problem', 
   assert.equal(d.body.length, 10); assert.deepEqual(Object.keys(d.body[0]), ['date', 'kg', 'cm']); assert.ok(!/PRIVATE|99/.test(JSON.stringify(d.body.map(m => Object.keys(m)))));
   c.hevy.st.fail['/v1/body_measurements'] = 403; assert.deepEqual(await (await c.call('GET', '/api/body?page=1')).json(), { pages: 0, body: [] }); assert.equal((await c.call('GET', '/api/body?page=0')).status, 400); assert.ok(c.jar.has('__Host-session'));
 });
+test('before the Hevy keys are in, Connect says so instead of sending you to a broken page', async t => {
+  const c = await client(t); delete c.env.HEVY_CLIENT_ID; assert.equal((await c.call('POST', '/connect', { form: { consent: 'yes' } })).headers.get('location'), '/?problem=soon'); assert.equal(c.jar.size, 0);
+});

@@ -157,6 +157,7 @@ async function route(req, env) {
   if (at === 'POST /connect') {
     const form = await req.formData();
     if (!sameSite || form.get('consent') !== 'yes') return go('/?problem=consent');
+    if (!env.HEVY_CLIENT_ID || !env.HEVY_CLIENT_SECRET || !env.COOKIE_KEY) return go('/?problem=soon');
     const state = b64(crypto.getRandomValues(new Uint8Array(24)));
     const to = new URL(env.HEVY_AUTHORIZE_URL || 'https://hevy.com/oauth/authorize');
     to.search = new URLSearchParams({ client_id: env.HEVY_CLIENT_ID, redirect_uri: back, response_type: 'code', state });

@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const WORDS = { add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
 const SHORT = { add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data', back: 'ease back in' };
 const PROBLEMS = {
-  consent: 'Please tick the box before connecting.', declined: 'You chose not to connect. Nothing was read.',
+  consent: 'Please tick the box before connecting.', soon: 'Connecting to Hevy is not open yet. Until then, tap “See an example first”.', declined: 'You chose not to connect. Nothing was read.',
   login: 'Connecting did not work. Please try again.', reconnect: 'Your Hevy connection has ended. Please connect again.',
   busy: 'Hevy is getting too many requests right now. Try again in five minutes.', hevy: 'Hevy did not answer properly. Try again in a few minutes.',
   changed: 'This routine changed in Hevy since this page read it. Nothing was sent. Here is the new version: please check it again.',
