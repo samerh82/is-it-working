@@ -57,7 +57,7 @@ export function guessStep(sessions) {
   return best && best[1] >= 2 && best[0] <= tops.at(-1) * 0.2 ? best[0] : null;
 }
 
-export const STYLES = { heavy: 'Heavy, fewer reps', middle: 'In between', light: 'Lighter, more reps' };
+export const STYLES = { heavy: ['Strength', 'heavy, fewer reps'], middle: ['Powerbuilding', 'a mix of both'], light: ['Hypertrophy', 'lighter, more reps'] };
 const PROPOSED = { heavy: { big: [3, 6], mid: [5, 8], small: [8, 12] }, middle: { big: [5, 8], mid: [6, 10], small: [10, 15] }, light: { big: [6, 10], mid: [8, 12], small: [12, 20] } };
 const KINDS = { big: 'a big lift that works many muscles', small: 'a small lift for one muscle', mid: 'a medium lift' };
 /** From the exercise name; anything it does not know counts as medium. */
@@ -70,7 +70,7 @@ export function kindOf(title) {
 export function propose(title, style, weight, step) {
   const kind = kindOf(title), jump = step / weight, lost = Math.round(jump / 0.03);
   let [lo, hi] = PROPOSED[style][kind];
-  const why = [`This is ${KINDS[kind]}. For “${STYLES[style].toLowerCase()}”, ${lo}–${hi} reps is a common place to start.`];
+  const why = [`This is ${KINDS[kind]}. For ${STYLES[style][0].toLowerCase()}, ${lo}–${hi} reps is a common place to start.`];
   if (hi - lo < lost) {
     hi = Math.min(lo + lost, 30);
     why.push(`One weight step is ${Math.round(jump * 100)}% here, which costs about ${lost} reps, so the range is wider: up to ${hi}. That way you still land inside it after adding weight.`);

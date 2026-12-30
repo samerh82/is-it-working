@@ -84,9 +84,9 @@ async function load() {
 const offered = r => r.verdict !== 'unknown' && r.rangeFrom !== 'you' && span(r.proposal.range) !== span(r.range);
 
 function stylePicker() {
-  const pick = ([id, text]) => el('button', { type: 'button', textContent: text, ariaPressed: String(style() === id), onclick: () => { box.set('style', 'is', id); renderList(); } });
-  return el('div', { className: 'style' }, el('h2', { textContent: 'How do you like to train?' }), el('div', { className: 'segment' }, ...Object.entries(STYLES).map(pick)),
-    el('p', { className: 'small', textContent: 'This only changes the rep ranges we propose. You build strength and muscle with all three, but heavy sets are a bit better for strength.' }));
+  const pick = ([id, [name, means]]) => el('button', { type: 'button', ariaPressed: String(style() === id), onclick: () => { box.set('style', 'is', id); renderList(); } }, name, el('small', { textContent: means }));
+  return el('div', { className: 'style' }, el('h2', { textContent: 'What do you train for?' }), el('div', { className: 'segment' }, ...Object.entries(STYLES).map(pick)),
+    el('p', { className: 'small', textContent: 'This sets the rep ranges we propose. All three build strength and muscle; heavy sets are a bit better for strength.' }));
 }
 
 /** What you did, next to what comes next. */

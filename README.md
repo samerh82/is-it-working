@@ -6,7 +6,7 @@ An independent companion app for [Hevy](https://www.hevyapp.com). It reads the w
 
 - **Why?** on every lift: the rule, the exact sets it used, and what the data can't tell.
 - **It says when it doesn't know.** One session, or an assisted lift: no number.
-- **It proposes a rep range** for each lift from how you like to train (heavy, in between or lighter), the kind of lift and how big one weight step is, with the reason. The range you set in your Hevy routine, or here, always comes first.
+- **It proposes a rep range** for each lift from what you train for (strength, powerbuilding or hypertrophy), the kind of lift and how big one weight step is, with the reason. The range you set in your Hevy routine, or here, always comes first.
 - **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. Undo puts the old ones back. Nothing changes in Hevy unless you press Send.
 - **No database.** No AI, no ads, no tracking.
 

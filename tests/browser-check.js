@@ -19,7 +19,7 @@ try {
     assert.equal(await page.locator('.chart .dot').count(), 5); await page.locator('.chart g').first().click({ position: { x: 5, y: 60 } }); assert.match(await page.locator('.readout').innerText(), /75 kg × 8, 8, 8/);
     await page.fill('[name=hi]', '3'); await page.click('text=Save'); assert.match(await page.locator('.error').innerText(), /lowest first/);
     await page.fill('[name=hi]', '10'); await page.fill('[name=step]', '1,25'); await page.click('text=Save'); assert.match(await page.locator('.hero .next').innerText(), /80 kg/); await page.click('text=Forget my choice'); assert.match(await page.locator('.hero .next').innerText(), /82\.5/);
-    await page.goBack(); await page.locator('#list h1').waitFor(); await page.click('text=Heavy, fewer reps'); assert.match(await page.locator('.lift', { hasText: 'Overhead' }).innerText(), /Proposed range: 5–9/); await page.click('text=In between');
+    await page.goBack(); await page.locator('#list h1').waitFor(); await page.click('.segment button:has-text("Strength")'); assert.match(await page.locator('.lift', { hasText: 'Overhead' }).innerText(), /Proposed range: 5–9/); await page.click('.segment button:has-text("Powerbuilding")');
     await page.locator('.lift', { hasText: 'Lateral Raise' }).click(); await page.locator('.offer').waitFor(); assert.match(await page.locator('.offer .range').innerText(), /10–18/); await shot('6-offer'); await page.click('text=Use it');
     assert.equal(await page.locator('.offer').count(), 0); assert.match(await page.locator('#why').innerText(), /10–18, chosen by you/); await page.goBack();
     const undoTrip = async (what, to) => {
