@@ -1,4 +1,4 @@
-name = "next-weight"
+name = "app"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 send_metrics = false

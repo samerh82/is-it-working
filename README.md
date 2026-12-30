@@ -1,5 +1,7 @@
 # Next Weight for Hevy
 
+**Try it:** https://app.nextweight.workers.dev
+
 An independent companion app for [Hevy](https://www.hevyapp.com). It reads the workouts you already log and shows, lift by lift, whether to **add weight, stay or go lighter**, with the reason. Not made or endorsed by Hevy.
 
 - **Why?** on every lift: the rule, the exact sets it used, and what the data can't tell.
