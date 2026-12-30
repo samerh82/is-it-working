@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lifts, decide, toUnit, guessStep, guessRange } from '../web/engine.js';
-import { propose } from '../web/engine.js';
+import { propose, groupLifts } from '../web/engine.js';
 import { sample, sampleRoutines } from '../web/sample.js';
 import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo, warmups, pattern, equal } from '../web/routine.js';
 
@@ -126,4 +126,14 @@ test('warm-ups first, weights a minute later: one undo takes both back', () => {
   const r = DAY1(), w = warmups(r, R1, 'kg'), one = apply(r, [], true, w).routine, first = { at: new Date(NOW - 60e3).toISOString(), ...joinUndo(undefined, [], NOW, w) };
   const c = preview(one, R1, 'kg').flatMap(x => x.changes); assert.equal(c[0].set, 2); const two = apply(one, c, true).routine, u = joinUndo(first, c, NOW); assert.equal(u.changes[0].set, 0);
   assert.ok(equal(apply(two, reverse(u.changes), false, u.add).routine, r));
+});
+
+test('routines you left go to the older lifts, counted from your latest workout', () => {
+  const r = (id, routine, days, old = days > 60) => ({ id, routine, days, old }), names = g => [...g.groups.keys()], ids = g => g.old.map(x => x.id);
+  const all = [r('z', 'gone', 42), r('a', 'A', 0), r('b', 'B', 2), r('c', 'rare', 28), r('old', 'A', 70)];
+  let g = groupLifts(all); assert.deepEqual(names(g), ['A', 'B', 'rare']); assert.deepEqual(ids(g).sort(), ['old', 'z']);
+  assert.equal(g.groups.get('A').length, 1);
+  g = groupLifts(all.map(x => ({ ...x, days: x.days + 15 })).map(x => ({ ...x, old: x.days > 60 }))); assert.deepEqual(names(g), ['A', 'B', 'rare']);      // after a holiday the same list
+  g = groupLifts(all, id => id === 'gone'); assert.ok(names(g).includes('gone'));                       // an Undo waits there
+  assert.deepEqual(groupLifts([]), { groups: new Map(), old: [] });
 });

@@ -2,7 +2,7 @@
 export const LB = 2.2046226218;
 const DAY = 86400000;
 const RANGES = [[3, 5], [5, 8], [6, 10], [8, 12], [10, 15], [15, 20], [20, 30]];
-export const LIMITS = { breakDays: 21, staleDays: 60, jump: 0.10, dropBy: 0.10, sessions: 8 };
+export const LIMITS = { breakDays: 21, staleDays: 60, retiredDays: 28, jump: 0.10, dropBy: 0.10, sessions: 8 };
 
 const round = x => Math.round(x * 100) / 100;
 export const fmt = x => String(round(x));
@@ -153,4 +153,17 @@ function unsure(o, verdict, weight, t, sessions, guessedStep, step) {
   if (sessions.length < 4) n.push(`Your trend. There are only ${sessions.length} sessions to look at.`);
   n.push('Your form, sleep, pain, or whether you changed machine or gym. If something hurts, ignore the number.');
   return n;
+}
+
+/** Lifts by the routine they were last done in, newest first, and apart from them the lifts of routines you left: last done over 4 weeks before
+    your latest workout. Counted from that workout, not from today, so a holiday does not empty the list. keep: routines that must stay in view. */
+export function groupLifts(all, keep = () => false) {
+  const groups = new Map(), latest = Math.min(...all.map(r => r.days)), old = [];
+  for (const r of [...all].sort((a, b) => a.days - b.days)) { const k = r.routine || r.workout; groups.set(k, [...(groups.get(k) || []), r]); }
+  for (const [k, rs] of groups) if (!keep(k)) {
+    const now = rs[0].days - latest > LIMITS.retiredDays ? [] : rs.filter(r => !r.old);
+    old.push(...rs.filter(r => !now.includes(r)));
+    if (now.length) groups.set(k, now); else groups.delete(k);
+  }
+  return { groups, old };
 }

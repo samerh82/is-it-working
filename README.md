@@ -30,6 +30,7 @@ It says "too early" when there is too little to go on, ignores changes smaller t
 ## Your next weights
 
 - **Last time next to next time** for every lift, one card per routine, with the reason, the exact sets it used, and what the data can't tell.
+- **Only the routines you use now.** One you last did over 4 weeks before your latest workout moves to a closed list at the bottom.
 - **Back after a break:** lighter with fewer sets, then step by step to your normal weight.
 - **It proposes a better rep range** when one weight step is too big for yours.
 - **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. If you like, with warm-up sets for your first push, pull and leg lift. Nothing changes in Hevy unless you press Send.

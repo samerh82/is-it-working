@@ -1,5 +1,5 @@
 import { working, since, weeklySets, mergeBody, bodyUnit, showWaist, showWeight, readWaist, readWeight, RULES } from './working.js';
-import { lifts, decide, lastBreak, fmt, span } from './engine.js';
+import { lifts, decide, groupLifts, lastBreak, fmt, span } from './engine.js';
 import { sample, sampleRoutines, sampleBody, sampleMuscles, sampleStuck, stuckRoutines } from './sample.js';
 import { routineRange, routineSets, preview, apply, reverse, joinUndo, warmups } from './routine.js';
 
@@ -248,14 +248,13 @@ function renderWorking() {
 }
 
 function renderList() {
-  const page = $('list'), all = results(), fresh = all.filter(r => !r.old), old = all.filter(r => r.old), groups = new Map();
-  for (const r of fresh.sort((a, b) => a.days - b.days)) { const k = r.routine || r.workout; groups.set(k, [...(groups.get(k) || []), r]); }
+  const page = $('list'), all = results(), { groups, old } = groupLifts(all, id => box.get('undo', id));       // a routine with an Undo stays in view
   page.replaceChildren(...(data.lifts.length ? [workingCard()] : []), el('h1', { textContent: 'Your next weights' }));
   if (!all.length) page.append(el('p', { className: 'lead', textContent: data.count ? 'No lifts with weights in your last 80 workouts.' : 'There are no workouts in your Hevy account yet. Log two, then come back.' }));
-  else if (!fresh.length) page.append(el('p', { className: 'lead', textContent: 'No lifts in the last 60 days.' }));
+  else if (!groups.size) page.append(el('p', { className: 'lead', textContent: 'No lifts in the last 60 days.' }));
   if (!opened && groups.size) opened = new Set([groups.keys().next().value]);          // the routine you did last starts open
   for (const [id, rs] of groups) page.append(routineCard(id, rs, all));
-  if (old.length) page.append(el('details', {}, el('summary', { textContent: `Not trained in 60 days (${old.length})` }), ...old.map(r => card(r))));
+  if (old.length) page.append(el('details', {}, el('summary', { textContent: `Older lifts, not in your current routines (${old.length})` }), ...old.map(r => card(r))));
   if (all.length) page.append(el('p', { className: 'small', textContent: `From your last ${data.count} workouts. Bodyweight, timed and cardio exercises are not covered.` }));
   show('list');
 }
