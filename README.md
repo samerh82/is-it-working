@@ -29,7 +29,7 @@ It says "too early" when there is too little to go on, ignores changes smaller t
 
 ## Your next weights
 
-- **Last time next to next time** for every lift, one card per routine, with the reason, the exact sets it used, and what the data can't tell.
+- **Your last workout next to your next one** for every lift, one card per routine, with the reason, the exact sets it used, and what the data can't tell.
 - **Only the routines you use now.** One you last did over 4 weeks before your latest workout moves to a closed list at the bottom.
 - **Back after a break:** lighter with fewer sets, then step by step to your normal weight.
 - **It proposes a better rep range** when one weight step is too big for yours.

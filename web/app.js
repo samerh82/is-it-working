@@ -113,9 +113,9 @@ function compare(r) {
   const did = r.history.at(-1), all = r.last[0].sets.length, rest = all - did.reps.length;
   const side = (cls, label, weight, sets, reps) => el('span', { className: 'side ' + cls }, el('span', { className: 'label', textContent: label }), el('span', { className: 'num' }, weight == null ? '–' : fmt(weight), weight == null ? null : el('small', { textContent: ' ' + r.unit })), el('span', { className: 'reps', textContent: sets }), el('span', { className: 'reps', textContent: reps }));
   return el('span', { className: 'compare' },
-    side('did', 'Last time', did.weight, setsWord(did.reps.length) + (rest ? ` + ${rest} lighter` : ''), `${did.reps.join(', ')} reps`),
+    side('did', 'Last workout', did.weight, setsWord(did.reps.length) + (rest ? ` + ${rest} lighter` : ''), `${did.reps.join(', ')} reps`),
     el('span', { className: 'arrow', textContent: '→', ariaHidden: 'true' }),
-    side('next ' + r.verdict, 'Next time', r.weight, r.reps ? setsWord(r.sets) : 'not enough data', r.reps ? `${span(r.reps)} reps` : ''));
+    side('next ' + r.verdict, 'Next workout', r.weight, r.reps ? setsWord(r.sets) : 'not enough data', r.reps ? `${span(r.reps)} reps` : ''));
 }
 
 // Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
@@ -133,7 +133,7 @@ function card(r, routine, row, onTick) {
   if (row) {
     const k = tickKey(routine.id, r.id), tick = el('input', { type: 'checkbox', checked: !unticked.has(k) });
     tick.onchange = () => { if (tick.checked) unticked.delete(k); else unticked.add(k); onTick(); };
-    foot = el('label', { className: 'foot' }, tick, el('span', { textContent: `Send ${fmt(r.weight)} ${r.unit} to Hevy` }));
+    foot = el('label', { className: 'foot' }, tick, el('span', {}, 'Update my Hevy routine', el('b', { textContent: `${row.from == null ? '' : fmt(row.from) + ' → '}${fmt(r.weight)} ${r.unit}` })));
   } else if (routine && r.weight != null && routine.exercises.some(x => x.exercise_template_id === r.id)) foot = el('p', { className: 'foot', textContent: `✓ Your Hevy routine already has ${fmt(r.weight)} ${r.unit}` });
   return el('div', { className: 'lift' }, b, foot);
 }
@@ -156,7 +156,7 @@ let opened = null;                                     // which routine cards ar
 function routineCard(id, rs, all) {
   const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id), rows = routine ? preview(routine, all, data.unit) : [];
   const go = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: go });
-  const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
+  const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Update ${n} ${n === 1 ? 'weight' : 'weights'} in Hevy…` : 'Nothing ticked'; };
   const warm = routine && !rows.length ? warmups(routine, all, data.unit).length : 0;
   count();
   const sums = ['add', 'stay', 'lighter', 'back', 'unknown'].map(v => [v, rs.filter(r => r.verdict === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
@@ -318,7 +318,7 @@ function renderSend(id, message) {
   warmTick.onchange = count;
   ticks.forEach((t, i) => { t.onchange = () => { const k = tickKey(id, rows[i].id); if (t.checked) unticked.delete(k); else unticked.add(k); count(); }; });
   count();
-  const did = r => data.lifts.find(l => l.id === r.id).sessions.at(-1), said = x => { const w = Math.max(...x.sets.map(s => s.weight)); return `Last time: ${fmt(w)} ${u} × ${x.sets.filter(s => s.weight === w).map(s => s.reps).join(', ')}`; };
+  const did = r => data.lifts.find(l => l.id === r.id).sessions.at(-1), said = x => { const w = Math.max(...x.sets.map(s => s.weight)); return `Last workout: ${fmt(w)} ${u} × ${x.sets.filter(s => s.weight === w).map(s => s.reps).join(', ')}`; };
   const form = el('form', {}, rows.length ? el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }) : '', rows.length ? el('div', { className: 'picks' }, ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
     el('span', {}, r.title, el('small', { textContent: said(did(r)) + (r.lighterStay ? ' · your lighter sets stay as they are' : '') })),
     el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` })))) : '',
