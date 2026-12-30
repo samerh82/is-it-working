@@ -118,4 +118,4 @@ details>summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--dim)}d
 .segment{display:flex;gap:4px;border-radius:16px;background:var(--bg);box-shadow:var(--in);padding:5px}.segment button{flex:1;box-shadow:none;background:none;border-radius:12px;padding:6px 4px;font-weight:650}.segment button[aria-pressed=true]{color:#fff;background:linear-gradient(#0f8662,#0a694c);box-shadow:0 3px 0 #054432}
 .trousers{padding:0 18px 20px}.answer .trousers{padding:16px 0 0}.trousers p{margin:0 0 10px!important;font-weight:600}.trousers .small{font-weight:400;margin:12px 0 0!important}.ask .ago{margin-top:12px;font-size:15px;color:var(--dim)}
 .picks+.picks{margin-top:-2px}.pick small+small{margin-top:2px}
-#example .quiet{min-height:40px}#example span{line-height:1.3}#who{text-align:left;padding:4px 0!important}#example{gap:14px;padding:6px 16px!important}
+#example .quiet{min-height:40px}#example span{line-height:1.3}#who{text-align:left;padding:4px 0!important}#example{gap:14px;padding:10px 16px 6px!important}
