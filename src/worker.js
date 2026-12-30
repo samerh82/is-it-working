@@ -1,7 +1,7 @@
 import { apply, body, equal } from '../web/routine.js';
 
 // Connects a browser to Hevy. There is no database: the tokens live in an encrypted cookie in the user's own browser.
-const SESSION = '__Host-session', STATE = '__Host-state', DAYS = 30, MAX_PAGE = 5;
+const SESSION = '__Host-session', STATE = '__Host-state', DAYS = 30, MAX_PAGE = 8;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
 const HEADERS = {
@@ -88,6 +88,9 @@ export const slimRoutine = r => ({
     sets: (x.sets || []).map(s => ({ type: s.type, weight_kg: s.weight_kg ?? null, rep_range: s.rep_range ? { start: s.rep_range.start, end: s.rep_range.end } : null })) })),
 });
 
+// Date, body weight and waist only: no pictures, no other measurements.
+export const slimBody = m => ({ date: m.date, kg: m.weight_kg ?? null, cm: m.waist ?? null });
+
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const kgOk = x => x === null || typeof x === 'number' && x >= 0 && x <= 1500;
 const whole = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
@@ -127,18 +130,18 @@ function privacy(env, theme) {
 <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><main class="text"><p><a href="/">← Add Weight or Stay</a></p><h1>Privacy</h1>
 <p>Add Weight or Stay is an independent companion app. Hevy does not make, run or endorse it.</p>
 <h2>Who is responsible</h2><p>${name}, <a href="mailto:${mail}">${mail}</a>. Write to this address for any question or request about your data.</p>
-<h2>What it reads, and why</h2><p>With your permission it reads three things from Hevy, only to work out the next weight for your lifts:</p>
-<ul><li>your 50 most recent workouts: workout names, dates, exercises, weights, reps and RPE;</li><li>your routines: their names, exercises, weights and rep ranges;</li><li>your profile, from which it uses only your weight unit (kg or lbs).</li></ul>
-<p>Hevy also sends your notes, photo links and profile details with these. They are dropped straight away and never reach the page.</p>
+<h2>What it reads, and why</h2><p>With your permission it reads four things from Hevy, only to tell you whether your training works and what to lift next:</p>
+<ul><li>your 80 most recent workouts: workout names, dates, exercises, weights, reps and RPE;</li><li>your routines: their names, exercises, weights and rep ranges;</li><li>your body measurements: the date, body weight and waist, and nothing else;</li><li>your profile, from which it uses only your weight unit (kg or lbs).</li></ul>
+<p>Hevy also sends your notes, photo links, other body measurements and profile details with these. They are dropped straight away and never reach the page.</p>
 <h2>What it changes</h2><p>Nothing, unless you press Send. Then it saves the weights you ticked in the routine you chose. Hevy only takes a whole routine at once, so the rest of that routine, notes included, passes through the server and goes back unchanged. Undo puts the old weights back.</p>
-<h2>Legal basis</h2><p>Your explicit consent, which you give before connecting. Training data can say something about your health, so the app asks for it separately. You can withdraw it at any time by disconnecting.</p>
-<h2>Where it is kept</h2><ul><li><b>Workouts:</b> not stored. They pass through the server to your browser and are gone when you close the page.</li>
+<h2>Legal basis</h2><p>Your explicit consent, which you give before connecting. Training data, body weight and waist can say something about your health, so the app asks for it separately. You can withdraw it at any time by disconnecting.</p>
+<h2>Where it is kept</h2><ul><li><b>Workouts and body measurements:</b> not stored. They pass through the server to your browser and are gone when you close the page.</li>
 <li><b>Your Hevy connection:</b> in one encrypted cookie in your browser. It ends after ${DAYS} days without a visit.</li>
-<li><b>Your settings, and the old weights for Undo:</b> in your browser only.</li>
+<li><b>Your settings, any body weight or waist you type in, and the old weights for Undo:</b> in your browser only.</li>
 <li><b>Light or dark:</b> if you press that button, your choice is kept in a small cookie for a year.</li></ul>
 <p>There is no database, no tracking, no advertising and no AI. Nothing is sold, shared, or combined with other people's data.</p>
 <h2>Who else is involved</h2><p>Cloudflare runs the server and handles each request, including your IP address, on servers that may be outside your country. Hevy holds your account.</p>
-<h2>Disconnect and delete</h2><p>Press Disconnect in the app: the cookie, your settings and the old weights for Undo are deleted at once. To also end the permission at Hevy, open your Hevy profile settings, then “Apps and AI plugins”.</p>
+<h2>Disconnect and delete</h2><p>Press Disconnect in the app: the cookie, your settings, what you typed in and the old weights for Undo are deleted at once. To also end the permission at Hevy, open your Hevy profile settings, then “Apps and AI plugins”.</p>
 <h2>Your rights</h2><p>You can ask to see, correct, delete, restrict or move your data, and you can complain to your data protection authority. As nothing about you is stored on the server, there is normally nothing there to send or delete.</p>
 <h2>Age</h2><p>For people aged 16 or over.</p></main></html>`;
 }
@@ -212,6 +215,19 @@ async function route(req, env) {
     if (!r.ok) return trouble(r.status);
     const d = await r.json();
     return json({ pages: Math.min(d.page_count || 0, MAX_PAGE), routines: (d.routines || []).map(slimRoutine) });
+  }
+  if (at === 'GET /api/body') {
+    const n = Number(url.searchParams.get('page'));
+    if (!Number.isInteger(n) || n < 1 || n > 1000) return json({ error: 'page' }, 400);
+    const s = await open(env, readCookie(req, SESSION));
+    if (!s) return GONE();
+    if (s.e < Date.now()) return LATE();
+    const r = await api(env, `/v1/body_measurements?page=${n}&pageSize=10`, s);
+    if (r.status === 404 || r.status === 403) return json({ pages: 0, body: [] });       // no measurements, or not allowed: the app works without
+    if (r.status === 401) return GONE();
+    if (!r.ok) return trouble(r.status);
+    const d = await r.json();
+    return json({ pages: d.page_count || 0, body: (d.body_measurements || []).map(slimBody) });
   }
   if (req.method === 'POST' && url.pathname.startsWith('/api/routine/')) {
     if (!sameSite) return json({ error: 'origin' }, 403);

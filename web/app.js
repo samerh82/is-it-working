@@ -1,10 +1,11 @@
-import { lifts, decide, fmt, span } from './engine.js';
-import { sample, sampleRoutines } from './sample.js';
+import { working, mergeBody, bodyUnit, showWaist, showWeight, readWaist, readWeight, RULES } from './working.js';
+import { lifts, decide, lastBreak, fmt, span } from './engine.js';
+import { sample, sampleRoutines, sampleBody } from './sample.js';
 import { routineRange, routineSets, preview, apply, reverse, joinUndo } from './routine.js';
 
 const $ = id => document.getElementById(id);
-const WORDS = { add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion' };
-const SHORT = { add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data' };
+const WORDS = { add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
+const SHORT = { add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data', back: 'ease back in' };
 const PROBLEMS = {
   consent: 'Please tick the box before connecting.', declined: 'You chose not to connect. Nothing was read.',
   login: 'Connecting did not work. Please try again.', reconnect: 'Your Hevy connection has ended. Please connect again.',
@@ -17,7 +18,7 @@ const PROBLEMS = {
 };
 let data = null, demo = false, busy = false;           // workouts stay in memory only
 
-// Two small boxes in this browser: settings per lift, and the old weights for Undo. The example keeps them in memory.
+// Three small boxes in this browser: settings per lift, body weight and waist you typed, and the old weights for Undo. The example keeps them in memory.
 const memory = {};
 const box = {
   all(name) { if (demo || memory[name]) return memory[name] ||= {}; try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; } },
@@ -28,7 +29,7 @@ const box = {
     if (demo) return true;
     try { localStorage.setItem(name, JSON.stringify(all)); return true; } catch { memory[name] = all; return false; }
   },
-  clear() { for (const k of ['settings', 'undo']) { delete memory[k]; if (!demo) try { localStorage.removeItem(k); } catch { /* nothing was stored */ } } },
+  clear() { for (const k of ['settings', 'undo', 'body']) { delete memory[k]; if (!demo) try { localStorage.removeItem(k); } catch { /* nothing was stored */ } } },
 };
 
 function el(tag, props = {}, ...kids) {                // text only, never HTML: lift names come from users
@@ -36,13 +37,13 @@ function el(tag, props = {}, ...kids) {                // text only, never HTML:
   e.append(...kids.filter(k => k != null));
   return e;
 }
-function show(id) { for (const x of ['welcome', 'list', 'why', 'send', 'loading']) $(x).hidden = x !== id; $('menu').hidden = !data || demo; $('example').hidden = !data || !demo; }
+function show(id) { for (const x of ['welcome', 'list', 'working', 'why', 'send', 'loading']) $(x).hidden = x !== id; $('menu').hidden = !data || demo; $('example').hidden = !data || !demo; }
 function notice(text) { $('notice').textContent = text || ''; $('notice').hidden = !text; }
 const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const ago = n => n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
 function judge(l) {                                     // your own range first, then the one in your routine, then a guess
   const mine = box.get('settings', l.id) || {}, set = mine.range ? null : rangeInHevy(l);
-  return { ...decide(l, { unit: data.unit, ...(set && { range: set, rangeFrom: 'routine' }), sets: setsInHevy(l), ...mine }), routine: l.routine };
+  return { ...decide(l, { unit: data.unit, ...(set && { range: set, rangeFrom: 'routine' }), sets: setsInHevy(l), gone: data.gone, newest: data.newest, ...mine }), routine: l.routine };
 }
 const setsInHevy = l => routineSets(data.routines.find(r => r.id === l.routine), l.id) || undefined;
 function rangeInHevy(l) {
@@ -67,13 +68,30 @@ async function pages(what) {
   return [first, ...await Promise.all(rest)].flatMap(x => x[what]);
 }
 
+/** Hevy does not say which end of the list is newest, so look at both and read up to 80 days from the newer one. Without measurements the app still works. */
+async function readBody() {
+  try {
+    const get = p => call('/api/body?page=' + p), first = await get(1), n = first.pages, newest = x => x.body.map(m => m.date).sort().at(-1) || '';
+    if (n < 2) return first.body;
+    const last = await get(n), step = newest(last) > newest(first) ? -1 : 1, start = step > 0 ? 1 : n, more = [];
+    for (let p = start + step, k = 0; p > 1 && p < n && k < 6; p += step, k++) more.push(get(p));
+    return [first, last, ...await Promise.all(more)].flatMap(x => x.body);
+  } catch (e) { if (e.message === 'reconnect') throw e; return []; }
+}
+function fill(all, more) {
+  const dates = all.map(w => w.start);
+  data = { ...more, lifts: lifts(all, more.unit), count: all.length, dates, gone: lastBreak(dates, Date.now()), newest: dates.length ? Math.max(...dates.map(d => +new Date(d))) : null };
+}
+const typedBody = () => Object.entries(box.all('body')).map(([date, m]) => ({ date, ...m }));
+const verdict = () => { const body = mergeBody(data.body, typedBody()); return { ...working(data.lifts, data.dates, body), body }; };
+
 async function load() {
   show('loading');
   try {
     const s = await session();
     if (!s.connected) return show('welcome');
-    const [all, routines] = await Promise.all([pages('workouts'), pages('routines')]);
-    data = { unit: s.unit, send: s.send, lifts: lifts(all, s.unit), count: all.length, routines };
+    const [all, routines, body] = await Promise.all([pages('workouts'), pages('routines'), readBody()]);
+    fill(all, { unit: s.unit, send: s.send, routines, body });
     render();
   } catch (e) {
     show('welcome');
@@ -82,7 +100,7 @@ async function load() {
 }
 
 // A proposal is shown until the user picks a range here, and only when there is a reason for one.
-const offered = r => r.verdict !== 'unknown' && r.rangeFrom !== 'you' && r.proposal != null;
+const offered = r => !['unknown', 'back'].includes(r.verdict) && r.rangeFrom !== 'you' && r.proposal != null;
 
 /** What you did, next to what comes next. */
 const setsWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
@@ -135,17 +153,77 @@ function routineCard(id, rs, all) {
   const go = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: go });
   const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
   count();
-  const sums = ['add', 'stay', 'lighter', 'unknown'].map(v => [v, rs.filter(r => r.verdict === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
+  const sums = ['add', 'stay', 'lighter', 'back', 'unknown'].map(v => [v, rs.filter(r => r.verdict === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
   return panel({ id: 'routine-' + id, title: rs[0].workout, when: `Last done ${ago(rs[0].days)} · ${rs.length} ${rs.length === 1 ? 'lift' : 'lifts'}`, extra: el('span', { className: 'sum' }, ...sums), fold: flip(opened, id), cls: 'lifts' },
     ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)),
     rows.length || sent ? el('div', { className: 'end' }, rows.length ? send : null, sent ? el('button', { type: 'button', className: 'big second', textContent: 'Sent · Undo', onclick: go }) : null) : null);
 }
 
+const signed = (x, unit) => x === 0 ? 'Same' : `${x > 0 ? '+' : '−'}${Math.abs(x)} ${unit}`;
+const TONE = { 'Yes': 'add', 'Yes, but': 'lighter', 'Not really': 'lighter', 'Not now': 'lighter', 'You look tired': 'lighter' };
+/** The answer, three facts and the one thing to change. Used on the first screen and on its own page. */
+function answer(v) {
+  const u = bodyUnit(data.unit), n = v.lifts.length, small = (x, limit) => Math.abs(x) < limit;
+  const fact = (label, big, note) => el('span', { className: 'fact' }, el('span', { className: 'label', textContent: label }), el('b', { textContent: big }), el('span', { className: 'note', textContent: note }));
+  const kg = v.weight && Math.round((showWeight(v.weight.to, data.unit) - showWeight(v.weight.from, data.unit)) * 10) / 10, cm = v.waist && Math.round((showWaist(v.waist.to, data.unit) - showWaist(v.waist.from, data.unit)) * 10) / 10;
+  const weeks = d => `in ${Math.round(d / 7)} weeks`;
+  return [el('span', { className: 'verdict ' + (TONE[v.answer] || 'stay'), textContent: v.answer }), el('span', { className: 'line', textContent: v.line }),
+    el('span', { className: 'facts' }, fact('Lifts', n ? `${v.up} of ${n}` : '–', n ? 'stronger' : 'too early'),
+      fact('Weight', v.weight ? signed(kg, u.weight) : '–', v.weight ? weeks(v.weight.days) : 'not enough yet'),
+      fact('Waist', v.waist ? small(v.waist.cm, RULES.cm) ? 'Same' : signed(cm, u.waist) : '–', v.waist ? weeks(v.waist.days) : 'not enough yet')),
+    el('span', { className: 'side next do ' + (TONE[v.answer] || 'stay') }, el('span', { className: 'label', textContent: 'One thing to change' }), el('span', { className: 'todo', textContent: v.todo }))];
+}
+function workingCard() {
+  const v = verdict(), b = el('button', { type: 'button', className: 'ask', onclick: () => { location.hash = 'working'; } }, el('span', { className: 'title', textContent: 'Is it working?' }), ...answer(v), el('span', { className: 'why', textContent: 'Why, and your numbers' }));
+  return el('section', { className: 'routine' }, b);
+}
+
+function renderWorking() {
+  if (!data.lifts.length) { location.hash = ''; return; }
+  const v = verdict(), page = $('working'), u = bodyUnit(data.unit), today = new Date().toLocaleDateString('sv'), typed = box.all('body');
+  const chip = l => el('span', { className: 'chip ' + { up: 'add', steady: 'stay', down: 'lighter' }[l.trend], textContent: l.trend === 'steady' ? 'steady' : `${l.pct > 0 ? '+' : '−'}${Math.abs(l.pct)}%` });
+  const left = data.lifts.length - v.lifts.length;
+  const field = (name, label, props) => el('label', {}, label, el('input', { name, autocomplete: 'off', ...props }));
+  const error = el('p', { className: 'error', role: 'alert' }), form = el('form', { noValidate: true },
+    el('div', { className: 'fields' }, field('date', 'Day', { type: 'date', value: today, max: today }), field('weight', `Weight (${u.weight})`, { inputMode: 'decimal' }), field('waist', `Waist (${u.waist})`, { inputMode: 'decimal' })), error, el('div', { className: 'row' }, el('button', { textContent: 'Add' })));
+  form.onsubmit = e => {
+    e.preventDefault();
+    const f = form.elements, num = x => x.value.trim() ? Number(x.value.trim().replace(',', '.')) : null, w = num(f.weight), c = num(f.waist), kg = w == null ? null : readWeight(w, data.unit), cm = c == null ? null : readWaist(c, data.unit);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date.value) || f.date.value > today) { error.textContent = 'Choose a day, today or earlier.'; return; }
+    if (kg == null && cm == null) { error.textContent = 'Type your weight, your waist, or both.'; return; }
+    if (kg != null && !(kg >= 25 && kg <= 400)) { error.textContent = `This weight does not look right. Type it in ${u.weight}.`; return; }
+    if (cm != null && !(cm >= 40 && cm <= 250)) { error.textContent = `This waist does not look right. Type it in ${u.waist}.`; return; }
+    const old = typed[f.date.value] || {};
+    box.set('body', f.date.value, { kg: kg ?? old.kg ?? null, cm: cm ?? old.cm ?? null });
+    renderWorking();
+  };
+  const rows = v.body.slice(-8).reverse();
+  page.replaceChildren(
+    el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: 'Is it working?' }),
+    el('section', { className: 'routine answer ask' }, ...answer(v), el('p', { textContent: v.why })),
+    panel({ id: 'w-lifts', title: 'Your lifts', when: v.lifts.length ? `${v.up} stronger · ${v.steady} steady · ${v.down} weaker` : 'Too early to compare', fold: flip(unfolded, 'w-lifts') },
+      el('div', {}, ...v.lifts.map(l => el('a', { className: 'liftline', href: '#lift/' + encodeURIComponent(l.id) }, el('span', { textContent: l.title }), chip(l)))),
+      el('p', { className: 'small', textContent: `Your best of the last 30 days against your first 3 sessions, up to 90 days back. ${RULES.real}% or more counts; less can be a good or a bad day.${left > 0 ? ` ${left} more ${left === 1 ? 'lift has' : 'lifts have'} too few sessions.` : ''}` }),
+      v.jumped.length ? el('p', { className: 'small', textContent: `Compared only from a sudden jump on, as that is usually another machine or setting: ${v.jumped.join(', ')}.` }) : ''),
+    panel({ id: 'w-body', title: 'Your weight and waist', when: v.body.length ? 'From Hevy, or typed here' : 'Nothing yet', fold: flip(unfolded, 'w-body') },
+      rows.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Date' }), el('th', { textContent: u.weight }), el('th', { textContent: `Waist, ${u.waist}` }), el('th', {}))),
+        el('tbody', {}, ...rows.map(m => el('tr', {}, el('td', { textContent: day(m.date) }), el('td', { textContent: m.kg ? fmt(showWeight(m.kg, data.unit)) : '–' }), el('td', { textContent: m.cm ? fmt(showWaist(m.cm, data.unit)) : '–' }),
+          el('td', {}, typed[m.date] ? el('button', { type: 'button', className: 'quiet', textContent: 'Remove', ariaLabel: `Remove what you typed for ${day(m.date)}`, onclick: () => { box.set('body', m.date, null); renderWorking(); } }) : '')))))
+        : el('p', { textContent: 'Log your body weight and waist in Hevy, or type them here. Two waist numbers at least 3 weeks apart are enough.' }),
+      el('p', { className: 'small', textContent: 'Measure your waist at your navel, in the morning, relaxed. What you type stays in this browser and is not sent to Hevy.' }), form),
+    panel({ id: 'w-rules', title: 'How it decides', when: 'The rules, in order', fold: flip(unfolded, 'w-rules') }, el('ol', { className: 'unsure' }, ...[
+      '10 days or more without training: start lighter.', '2 or more lifts drop a rep twice in a row: take an easy week.', `At least half of your lifts are ${RULES.real}% stronger: it works. Your waist then shows if you gain fat too.`,
+      `Waist: ${showWaist(RULES.cm, data.unit)} ${u.waist} or more counts. Weight: ${showWeight(RULES.kg, data.unit)} ${u.weight} or more counts. Less is measuring error.`, `Losing over ${RULES.fastLoss}% of your body weight a week is fast.`, `Steady for ${RULES.easyWeeks} weeks without a rest: an easy week may help.`].map(t => el('li', { textContent: t })))),
+    panel({ id: 'unsure-w', title: 'What your data can’t tell', when: '4 things to keep in mind', fold: flip(unfolded, 'unsure') }, el('ul', { className: 'unsure' }, ...[
+      'Exactly how much is muscle and how much is fat. A waist is a sign, not a scan.', 'How much is skill. In the first months on a lift, a good part of the gain is learning the movement.', 'What you eat, how you sleep, an illness or a pregnancy.', 'What you want. If you are gaining or losing weight on purpose, read the answer with that in mind. This is not medical advice.'].map(t => el('li', { textContent: t })))));
+  show('working');
+}
+
 function renderList() {
   const page = $('list'), all = results(), fresh = all.filter(r => !r.old), old = all.filter(r => r.old), groups = new Map();
   for (const r of fresh.sort((a, b) => a.days - b.days)) { const k = r.routine || r.workout; groups.set(k, [...(groups.get(k) || []), r]); }
-  page.replaceChildren(el('h1', { textContent: 'Your next weights' }));
-  if (!all.length) page.append(el('p', { className: 'lead', textContent: data.count ? 'No lifts with weights in your last 50 workouts.' : 'There are no workouts in your Hevy account yet. Log two, then come back.' }));
+  page.replaceChildren(...(data.lifts.length ? [workingCard()] : []), el('h1', { textContent: 'Your next weights' }));
+  if (!all.length) page.append(el('p', { className: 'lead', textContent: data.count ? 'No lifts with weights in your last 80 workouts.' : 'There are no workouts in your Hevy account yet. Log two, then come back.' }));
   else if (!fresh.length) page.append(el('p', { className: 'lead', textContent: 'No lifts in the last 60 days.' }));
   if (!opened && groups.size) opened = new Set([groups.keys().next().value]);          // the routine you did last starts open
   for (const [id, rs] of groups) page.append(routineCard(id, rs, all));
@@ -156,7 +234,7 @@ function renderList() {
 
 const FROM = { you: x => `${x} reps, chosen by you.`, routine: x => `${x} reps, from your Hevy routine.`, sets: x => `${x} reps, a guess from your recent sets.` };
 function offer(lift, r, save, mine) {
-  const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range, sets: setsInHevy(lift) });
+  const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range, sets: setsInHevy(lift), gone: data.gone, newest: data.newest });
   return panel({ id: 'offer', title: `Try ${span(p.range)} reps`, when: 'Proposed for you', cls: 'offer' },
     el('p', { textContent: p.why }),
     el('p', { textContent: then.weight === r.weight ? `Your next weight stays ${fmt(r.weight)} ${r.unit}.` : `Your next weight would be ${fmt(then.weight)} ${r.unit} instead of ${fmt(r.weight)} ${r.unit}.` }),
@@ -277,7 +355,7 @@ function renderWhy(id) {
     save({ range: [a, b], ...(mine.step || c !== r.step ? { step: c } : {}) });
     scrollTo(0, 0);
   };
-  const known = r.verdict !== 'unknown', source = r.setsFrom === 'routine' ? 'from your Hevy routine' : 'as you usually do', n = r.last.length;
+  const known = r.verdict !== 'unknown', source = { routine: 'from your Hevy routine', back: 'fewer than usual, as you were away', sets: 'as you usually do' }[r.setsFrom], n = r.last.length;
   page.replaceChildren(...[
     el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: r.title }),
     el('section', { className: 'routine answer' }, el('span', { className: 'chip ' + r.verdict, textContent: WORDS[r.verdict] }), el('div', { className: 'hero' }, compare(r)),
@@ -299,6 +377,7 @@ function renderWhy(id) {
 function render() {
   if (!data) return;
   const m = location.hash.match(/^#(lift|send)\/(.+)$/);
+  if (location.hash === '#working') { notice(); return renderWorking(); }
   let id = null;
   notice();
   try { id = m && decodeURIComponent(m[2]); } catch { /* a broken link shows the list */ }
@@ -306,18 +385,18 @@ function render() {
 }
 let listAt = 0;
 addEventListener('hashchange', e => {
-  const deep = /^#(lift|send)\//;
+  const deep = /^#(lift\/|send\/|working)/;
   if (!deep.test(new URL(e.oldURL).hash)) listAt = scrollY;
   render();
   scrollTo(0, deep.test(location.hash) ? 0 : listAt);
 });
 
-$('demo').onclick = () => { demo = true; box.clear(); unticked.clear(); notice(); const w = sample(); data = { unit: 'kg', send: true, lifts: lifts(w, 'kg'), count: w.length, routines: sampleRoutines() }; render(); scrollTo(0, 0); };
+$('demo').onclick = () => { demo = true; box.clear(); unticked.clear(); notice(); fill(sample(), { unit: 'kg', send: true, routines: sampleRoutines(), body: sampleBody() }); render(); scrollTo(0, 0); };
 function leave() {
   if (demo) box.clear();
   data = null; demo = false; opened = null; unfolded = new Set(['unsure']); unticked.clear();
   history.replaceState(null, '', '/');
-  for (const x of ['list', 'why', 'send']) $(x).replaceChildren();
+  for (const x of ['list', 'working', 'why', 'send']) $(x).replaceChildren();
   show('welcome');
   scrollTo(0, 0);
 }

@@ -70,10 +70,32 @@ function lighter(w, step) {
   return Math.max(round(w + Math.min(-1, target) * step), 0) || w;
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// After 10 days or more without any training: a share of your normal weight per workout, then back to normal.
+const LADDER = [[21, [0.95]], [35, [0.9]], [92, [0.8, 0.9]], [Infinity, [0.7, 0.8, 0.9]]];
+const ladder = off => LADDER.find(l => off < l[0])[1];
+/** The last break: { off: days, end: date of the first workout after it, or null while it lasts }, or null. */
+export function lastBreak(dates, now) {
+  const d = [...dates].map(x => +new Date(x)).sort((a, b) => a - b), n = d.length, gap = (a, b) => Math.floor((b - a) / DAY);
+  if (!n) return null;
+  if (gap(d[n - 1], now) >= 10) return { off: gap(d[n - 1], now), end: null };
+  for (let i = n - 1; i > 0; i--) if (gap(d[i - 1], d[i]) >= 10) return { off: gap(d[i - 1], d[i]), end: d[i] };
+  return null;
+}
+/** Where a lift stands on its way back: { off, weight, pct, base, sets, step, of, normal }, or null when it is back to normal or never went lighter. */
+function wayBack(lift, gone, st, usual, lo) {
+  if (!gone) return null;
+  const before = lift.sessions.filter(s => gone.end == null || +new Date(s.date) < gone.end), after = lift.sessions.slice(before.length), steps = ladder(gone.off), k = after.length;
+  if (!before.length || k > steps.length) return null;
+  const base = top(before.at(-1)).weight;
+  if (after.some(s => top(s).weight >= base - 1e-9) || k && top(after.at(-1)).sets[0].reps < lo) return null;
+  if (k === steps.length) return { off: gone.off, weight: base, base, normal: true };
+  return { off: gone.off, pct: steps[k], base, weight: Math.max(round(base - Math.round(base * (1 - steps[k]) / st) * st), 0) || base, sets: k ? usual : Math.max(1, Math.ceil(gone.off >= 21 ? usual / 2 : usual * 2 / 3 - 1e-9)), step: k + 1, of: steps.length };
+}
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
-export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, now = Date.now() } = {}) {
+export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, gone = null, newest = null, now = Date.now() } = {}) {
   const sessions = lift.sessions.slice(-LIMITS.sessions), last = sessions.at(-1), prev = sessions.at(-2);
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
@@ -81,12 +103,19 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
   const st = step || guessedStep || (unit === 'lbs' ? 5 : 2.5);
   const usual = sets || median((prev ? sessions.slice(0, -1) : sessions).map(s => top(s).sets.length));
   const days = Math.floor((now - new Date(last.date)) / DAY);
-  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, sets: usual, setsFrom: sets ? 'routine' : 'sets', rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose([lo, hi], t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
+  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, sets: usual, setsFrom: sets ? 'routine' : 'sets', rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose([lo, hi], t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: Math.floor(((newest ?? now) - new Date(last.date)) / DAY) > LIMITS.staleDays };
   const done = (verdict, weight, reps, reason, rule) => ({ ...out, verdict, weight, reps, reason, rule, unsure: unsure(out, verdict, weight, t, sessions, guessedStep, step) });
 
   if (/\bassisted\b/i.test(lift.title)) return done('unknown', null, null, 'Not covered: on assisted lifts more weight makes it easier.', 'The rules assume that more weight is harder, so assisted lifts are left out.');
   if (!prev) return done('unknown', null, null, 'Only one session so far. Log it once more and a suggestion appears.', 'At least two sessions are needed, so there is something to compare.');
 
+  const back = wayBack(lift, gone, st, usual, lo);
+  if (back) {
+    const rule = 'After 10 days or more without training, start lighter and do fewer sets. Under 3 weeks off: 5% lighter. From 3 weeks: 10%. From 5 weeks: 20%, then 10%. From 13 weeks: 30%, 20%, 10%. After that, your normal weight comes back.';
+    if (back.normal) return done('add', back.weight, [lo, hi], `Your lighter start is done. Back to your normal ${fmt(back.base)} ${u}.`, rule);
+    out.sets = back.sets; out.setsFrom = 'back';
+    return done('back', back.weight, [lo, hi], `${back.off} days off. ${back.of > 1 ? `Step ${back.step} of ${back.of} back to` : 'Next time you are back at'} ${fmt(back.base)} ${u}.`, rule);
+  }
   const enough = t.sets.length >= usual, reached = t.sets.every(s => s.reps >= hi);
   const p = top(prev), missed = x => x.sets[0].reps < lo;
   const gap = Math.floor((new Date(last.date) - new Date(prev.date)) / DAY);
@@ -118,6 +147,7 @@ function unsure(o, verdict, weight, t, sessions, guessedStep, step) {
   if (o.rangeFrom === 'sets' && verdict !== 'unknown') n.push(`Which rep range you aim for. ${span(o.range)} is a guess from your recent sets, until you choose one.`);
   if (!step && verdict !== 'unknown') n.push(guessedStep ? `Which weights your gym has. A step of ${fmt(o.step)} ${o.unit} is a guess from the weights you logged.` : `Which weights your gym has. ${fmt(o.step)} ${o.unit} is just a common step.`);
   if (verdict === 'add' && weight / o.top - 1 > LIMITS.jump) n.push(`How the jump will feel. One step is ${Math.round((weight / o.top - 1) * 100)}% here, which is a lot. Fewer reps at first are normal.`);
+  if (verdict === 'back') n.push('How much strength you lost. These steps are a careful guess: if it feels very easy, you can skip ahead.');
   if (t.sets.every(s => s.rpe == null)) n.push('How hard it felt. You logged no RPE on these sets.');
   else if (verdict === 'add' && t.sets.every(s => s.rpe >= 9.5)) n.push('Whether you have more in you. You logged these sets as close to your limit, so take the first new set carefully.');
   if (sessions.length < 4) n.push(`Your trend. There are only ${sessions.length} sessions to look at.`);

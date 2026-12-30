@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Add Weight or Stay</title>
-<meta name="description" content="Your next weight for every lift in Hevy, and why.">
+<meta name="description" content="Is your training working, and what is your next weight? A companion for Hevy.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#e4e8ee">
 <link rel="icon" href="/icon.svg">
@@ -16,19 +16,20 @@
 <p id="notice" role="status" hidden></p>
 
 <main id="welcome" hidden>
-  <h1>Add weight, or stay?</h1>
-  <p class="lead">Your next weight for every lift you log in Hevy, and why. Send it to your routine with one button, and undo it with another.</p>
+  <h1>Is your training working?</h1>
+  <p class="lead">See if you gain muscle or just weight, the one thing to change, and your next weight for every lift you log in Hevy.</p>
   <button id="demo" type="button" class="big second">See an example first</button>
   <form method="post" action="/connect" class="card">
     <h2>Connect your Hevy account</h2>
-    <ul><li>Changes nothing in Hevy unless you press Send</li><li>Your workouts are not stored</li><li>No AI, no ads, no tracking</li></ul>
-    <label class="check"><input type="checkbox" name="consent" value="yes" required><span>I am 16 or older, and I agree that this app reads my Hevy workouts, routines and weight unit to work out my next weights, and changes a routine only when I press Send. This can say something about my health. I can stop at any time with Disconnect.</span></label>
+    <ul><li>Changes nothing in Hevy unless you press Send</li><li>Your workouts and measurements are not stored</li><li>No AI, no ads, no tracking</li></ul>
+    <label class="check"><input type="checkbox" name="consent" value="yes" required><span>I am 16 or older, and I agree that this app reads my Hevy workouts, routines, body weight, waist and weight unit to tell me if my training works and what to lift next, and changes a routine only when I press Send. This can say something about my health. I can stop at any time with Disconnect.</span></label>
     <button class="big">Connect Hevy</button>
     <p class="small"><a href="/privacy">Privacy</a>: what is read, why, and how to delete it.</p>
   </form>
 </main>
 
 <main id="list" hidden></main>
+<main id="working" hidden></main>
 <main id="why" hidden></main>
 <main id="send" hidden></main>
 <p id="loading" class="lead" hidden>Reading your workouts…</p>

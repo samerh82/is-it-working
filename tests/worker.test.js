@@ -68,10 +68,10 @@ test('busy or broken Hevy keeps the connection', async t => {
   assert.ok(c.jar.has('__Host-session'));
   c.hevy.st.expires = 1; await c.connect(); c.hevy.st.fail['/api/token'] = 503; assert.equal((await c.call('POST', '/api/session')).status, 502); assert.ok(c.jar.has('__Host-session'));
 });
-test('pages: at most five, odd numbers refused, past the end is empty', async t => {
-  const c = await client(t, { count: 80 }); await c.connect();
-  assert.equal((await (await c.call('GET', '/api/workouts?page=1')).json()).pages, 5);
-  for (const p of ['0', '6', 'x', '1.5', '']) assert.equal((await c.call('GET', '/api/workouts?page=' + p)).status, 400);
+test('pages: at most eight, odd numbers refused, past the end is empty', async t => {
+  const c = await client(t, { count: 120 }); await c.connect();
+  assert.equal((await (await c.call('GET', '/api/workouts?page=1')).json()).pages, 8);
+  for (const p of ['0', '9', 'x', '1.5', '']) assert.equal((await c.call('GET', '/api/workouts?page=' + p)).status, 400);
   c.hevy.st.fail['/v1/workouts'] = 404; assert.deepEqual(await (await c.call('GET', '/api/workouts?page=2')).json(), { pages: 0, workouts: [] });
 });
 test('a changed cookie opens nothing', async t => {
@@ -126,4 +126,9 @@ test('sending: switched off, foreign site, bad input, missing routine, late toke
   c.env.SEND = 'off'; assert.equal((await c.change(false, BENCH, r.updated_at)).status, 403); assert.equal((await (await c.call('POST', '/api/session')).json()).send, false); c.env.SEND = 'on';
   c.jar.set('__Host-session', await seal(c.env, { a: 'x', r: 'y', e: 1 })); assert.equal((await (await c.change(false, BENCH, r.updated_at)).json()).error, 'expired'); assert.ok(c.jar.has('__Host-session'));
   assert.equal(c.hevy.st.puts, undefined);
+});
+test('body measurements: date, weight and waist only; no access is no problem', async t => {
+  const c = await client(t); await c.connect(); const d = await (await c.call('GET', '/api/body?page=1')).json();
+  assert.equal(d.body.length, 10); assert.deepEqual(Object.keys(d.body[0]), ['date', 'kg', 'cm']); assert.ok(!/PRIVATE|99/.test(JSON.stringify(d.body.map(m => Object.keys(m)))));
+  c.hevy.st.fail['/v1/body_measurements'] = 403; assert.deepEqual(await (await c.call('GET', '/api/body?page=1')).json(), { pages: 0, body: [] }); assert.equal((await c.call('GET', '/api/body?page=0')).status, 400); assert.ok(c.jar.has('__Host-session'));
 });

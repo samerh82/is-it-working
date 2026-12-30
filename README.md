@@ -2,12 +2,29 @@
 
 **Try it:** https://app.addweightorstay.workers.dev
 
-An independent companion app for [Hevy](https://www.hevyapp.com). It reads the workouts you already log and shows, lift by lift, whether to **add weight, stay or go lighter**, with the reason. Not made or endorsed by Hevy.
+An independent companion app for [Hevy](https://www.hevyapp.com). It answers two questions from what you already log: **is my training working, and what do I lift next?** Not made or endorsed by Hevy.
 
-- **Why?** on every lift: the rule, the exact sets it used, and what the data can't tell.
-- **It says when it doesn't know.** One session, or an assisted lift: no number.
-- **It proposes a better rep range** when one weight step is too big for yours, with the reason. Your range comes from your Hevy routine, or from the sets you already do, and you can change it.
-- **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. Undo puts the old ones back. Nothing changes in Hevy unless you press Send.
+## Is it working?
+
+Your body weight alone can't tell muscle from fat. Your lifts, your body weight and **your waist** together can say a lot more. The app puts the three side by side and gives one plain answer and **one thing to change**:
+
+| Lifts | Waist | Answer |
+|---|---|---|
+| Up | The same | Yes: the best everyday sign of muscle |
+| Up | Smaller | Yes: stronger while losing fat, even if the scale does not move |
+| Up | Bigger | Yes, but part of the new weight is fat. Fine on purpose; if not, eat a little less |
+| Steady | Smaller, or weight going down slowly | Yes: you keep your muscle |
+| Steady or down | Weight going down fast | Eat a little more, or lose it more slowly |
+| Several drop at once | | You look tired: take an easy week |
+
+It says "too early" when there is too little to go on, ignores changes smaller than the measuring error, and does not count a sudden jump on a lift as strength: that is usually another machine. All in [`web/working.js`](web/working.js).
+
+## Your next weights
+
+- **Last time next to next time** for every lift, one card per routine, with the reason, the exact sets it used, and what the data can't tell.
+- **Back after a break:** lighter with fewer sets, then step by step to your normal weight.
+- **It proposes a better rep range** when one weight step is too big for yours.
+- **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. Nothing changes in Hevy unless you press Send.
 - **No database.** No AI, no ads, no tracking.
 
 ## The rules
@@ -20,12 +37,13 @@ An independent companion app for [Hevy](https://www.hevyapp.com). It reads the w
 | First set under the range, twice in a row at the same weight | About 10% lighter |
 | Low reps after a jump of more than 10%, or after 21 days off | Same weight |
 | More weight earned, but 21 or more days ago | Repeat the old weight first |
+| 10 days or more without any training | 5 to 30% lighter by the length of the break, then back in steps |
 
 All in [`web/engine.js`](web/engine.js): plain arithmetic on your own workouts, never compared with other people's. Bodyweight, timed, cardio and assisted exercises are not covered.
 
 ## Your data
 
-The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts and routines pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings and the old weights for Undo stay in your browser. Permissions: `read-workout`, `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
+The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts, routines, body weight and waist pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings, measurements you type in and the old weights for Undo stay in your browser. Permissions: `read-workout`, `read-body-measurement` (body weight and waist only), `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
 
 Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights, saves, reads it back and compares everything ([`web/routine.js`](web/routine.js)).
 
