@@ -174,7 +174,7 @@ function answer(v) {
     el('span', { className: 'side next do ' + (TONE[v.answer] || 'stay') }, el('span', { className: 'label', textContent: 'One thing to change' }), el('span', { className: 'todo', textContent: v.todo }))];
 }
 function workingCard() {
-  const v = verdict(), b = el('button', { type: 'button', className: 'ask', onclick: () => { location.hash = 'working'; } }, el('span', { className: 'title', textContent: 'Is it working?' }), ...answer(v), el('span', { className: 'why', textContent: 'Why, and your numbers' }));
+  const v = verdict(), b = el('button', { type: 'button', className: 'ask', onclick: () => { location.hash = 'working'; } }, el('span', { className: 'title', textContent: 'Your answer' }), ...answer(v), el('span', { className: 'why', textContent: 'Why, and your numbers' }));
   return el('section', { className: 'routine' }, b);
 }
 
@@ -199,7 +199,7 @@ function renderWorking() {
   };
   const rows = v.body.slice(-8).reverse();
   page.replaceChildren(
-    el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: 'Is it working?' }),
+    el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: 'Your answer' }),
     el('section', { className: 'routine answer ask' }, ...answer(v), el('p', { textContent: v.why })),
     panel({ id: 'w-lifts', title: 'Your lifts', when: v.lifts.length ? `${v.up} stronger · ${v.steady} steady · ${v.down} weaker` : 'Too early to compare', fold: flip(unfolded, 'w-lifts') },
       el('div', {}, ...v.lifts.map(l => el('a', { className: 'liftline', href: '#lift/' + encodeURIComponent(l.id) }, el('span', { textContent: l.title }), chip(l)))),

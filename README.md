@@ -1,6 +1,6 @@
-# Add Weight or Stay
+# Is It Working?
 
-**Try it:** https://app.addweightorstay.workers.dev
+**Try it:** https://app.isitworking.workers.dev
 
 An independent companion app for [Hevy](https://www.hevyapp.com). It answers two questions from what you already log: **is my training working, and what do I lift next?** Not made or endorsed by Hevy.
 
@@ -16,6 +16,8 @@ Your body weight alone can't tell muscle from fat. Your lifts, your body weight 
 | Steady | Smaller, or weight going down slowly | Yes: you keep your muscle |
 | Steady or down | Weight going down fast | Eat a little more, or lose it more slowly |
 | Several drop at once | | You look tired: take an easy week |
+
+**How often is it wrong?** Measured on made-up lifters with known progress (`node tests/sim.js`): someone who gains nothing is told "Yes" in 1 to 3% of cases, 7% with very uneven days. Real progress of 4% a month is found every time, 2% a month in 60 to 77%. When it can't tell, it says "Holding" and how much can be chance.
 
 It says "too early" when there is too little to go on, ignores changes smaller than the measuring error, and does not count a sudden jump on a lift as strength: that is usually another machine. All in [`web/working.js`](web/working.js).
 
