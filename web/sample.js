@@ -16,7 +16,7 @@ export function sample(now = Date.now()) {
     push(51, three(72.5, 8, 8, 8, 8), three(17.5, 9, 9, 9), three(8, 13, 12, 11)), pull(49, three(52.5, 9, 9, 8), three(47.5, 10, 10, 9)), legs(47, three(95, 7, 7, 6)),
     push(44, three(75, 7, 6, 6, 8), three(17.5, 10, 9, 9), three(8, 13, 12, 11)), pull(42, three(52.5, 10, 9, 9), three(47.5, 11, 10, 9)), legs(40, three(95, 7, 7, 7)),
     push(37, three(75, 8, 7, 7, 8), three(17.5, 10, 10, 9), three(8, 13, 12, 12)), pull(35, three(52.5, 10, 10, 9), three(47.5, 11, 10, 10)), legs(33, three(95, 8, 7, 7)),
-    push(30, three(75, 8, 8, 8, 8), three(17.5, 10, 10, 10), three(8, 14, 12, 11)), pull(28, three(52.5, 10, 10, 10), three(47.5, 12, 11, 10)), legs(26, three(95, 7, 6, 6)),
+    push(30, three(75, 8, 8, 8, 8), three(17.5, 10, 10, 10), three(8, 14, 12, 11)), pull(27.5, three(52.5, 10, 10, 10), three(47.5, 12, 11, 10)), legs(26, three(95, 7, 6, 6)),
     push(23, three(77.5, 8, 8, 8, 8), three(20, 10, 9, 8), three(10, 10, 9, 8)), pull(21, three(55, 10, 9, 9), three(50, 10, 10, 10)), legs(19, three(100, 6, 5, 5)),
     push(16, three(80, 7, 6, 6, 8), three(20, 10, 10, 9), three(10, 11, 10, 9)), pull(14, three(55, 10, 10, 9), three(52.5, 9, 9, 8)), legs(12, three(105, 4, 4, 3)),
     push(9, three(80, 8, 7, 7, 8), three(20, 10, 10, 9), three(10, 12, 10, 10)), pull(7, three(55, 10, 10, 10), three(52.5, 10, 9, 9)), legs(5, three(105, 4, 4, 4), [lift('press', 'Leg Press', ...three(140, 12, 12, 11))]),
@@ -43,7 +43,7 @@ export const sampleMuscles = () => new Map([['bench', ['chest', ['triceps', 'sho
 export function sampleStuck(now = Date.now()) {
   const at = d => new Date(now - d * 86400000).toISOString(), sets = (kg, ...reps) => reps.map(r => set(kg, r)), up = (i, a, b) => i % 3 === 1 ? a : b, out = [];
   for (let i = 0; i < 10; i++) {
-    const d = 66 - i * 7;
+    const d = 67 - i * 7;
     out.push({ title: 'Day A', routine: 's-a', start: at(d), exercises: [lift('s-bench', 'Bench Press (Barbell)', ...sets(70, up(i, 8, 7), 7, 6, 6)), lift('s-leg', 'Leg Press', ...sets(140, up(i, 12, 11), 10, 10)), lift('s-sp', 'Shoulder Press (Machine)', ...sets(30, 10, up(i, 9, 10), 8))] });
     out.push({ title: 'Day B', routine: 's-b', start: at(d - 3), exercises: [lift('s-inc', 'Incline Bench Press (Dumbbell)', ...sets(24, up(i, 10, 9), 9, 8, 7)), lift('s-pd', 'Lat Pulldown (Cable)', ...sets(50, up(i, 10, 11), 9, 8)), lift('s-ext', 'Leg Extension (Machine)', ...sets(45, 12, up(i, 11, 12), 10))] });
   }
