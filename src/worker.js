@@ -1,3 +1,5 @@
+import { apply, body, equal } from '../public/routine.js';
+
 // Connects a browser to Hevy. There is no database: the tokens live in an encrypted cookie in the user's own browser.
 const SESSION = '__Host-session', STATE = '__Host-state', DAYS = 30, MAX_PAGE = 5;
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -58,8 +60,11 @@ async function sessionCookie(env, s) {
   if (c.length > 4000) throw new Error('session cookie is too large');
   return c;
 }
-const api = (env, path, s) => fetch((env.HEVY_API || 'https://api.hevyapp.com') + path, { headers: { authorization: 'Bearer ' + s.a } });
+const api = (env, path, s, method = 'GET', data) => fetch((env.HEVY_API || 'https://api.hevyapp.com') + path, {
+  method, headers: { authorization: 'Bearer ' + s.a, ...(data && { 'content-type': 'application/json' }) }, body: data && JSON.stringify(data),
+});
 const GONE = () => json({ error: 'reconnect' }, 401, [cookie(SESSION, '', 0)]);
+const LATE = () => json({ error: 'expired' }, 401);        // the page refreshes through /api/session; the connection itself is fine
 const trouble = status => status === 429
   ? json({ error: 'busy' }, 503)
   : json({ error: 'hevy' }, 502);
@@ -69,6 +74,7 @@ export function slim(w) {
   return {
     title: w.title || 'Workout',
     start: w.start_time,
+    routine: w.routine_id || null,
     exercises: (w.exercises || []).map(x => ({
       id: x.exercise_template_id, title: x.title,
       sets: (x.sets || []).map(s => ({ type: s.type, kg: s.weight_kg, reps: s.reps, rpe: s.rpe })),
@@ -76,23 +82,62 @@ export function slim(w) {
   };
 }
 
+export const slimRoutine = r => ({
+  id: r.id, title: r.title || 'Routine', updated_at: r.updated_at,
+  exercises: (r.exercises || []).map(x => ({ exercise_template_id: x.exercise_template_id, title: x.title,
+    sets: (x.sets || []).map(s => ({ type: s.type, weight_kg: s.weight_kg ?? null, rep_range: s.rep_range ? { start: s.rep_range.start, end: s.rep_range.end } : null })) })),
+});
+
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+const kgOk = x => x === null || typeof x === 'number' && x >= 0 && x <= 1500;
+const whole = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
+function readChanges(d) {
+  if (!d || typeof d.undo !== 'boolean' || !Array.isArray(d.changes) || !d.changes.length || d.changes.length > 200) return null;
+  const ok = d.changes.every(c => c && ID.test(c.id) && whole(c.nth, 50) && whole(c.set, 100) && kgOk(c.from) && kgOk(c.to) && (d.undo || c.to > 0));
+  return ok ? d.changes.map(({ id, nth, set, from, to }) => ({ id, nth, set, from, to })) : null;
+}
+
+// Read the routine fresh, change only the weights, save, read it back and compare. The page has already kept the old weights for Undo.
+async function changeWeights(env, s, id, d, changes) {
+  const path = '/v1/routines/' + id;
+  const read = async () => { const r = await api(env, path, s); return r.ok ? { routine: await r.json().then(x => x.routine ?? x) } : { status: r.status }; };
+  const now = await read();
+  if (now.status === 401) return GONE();
+  if (now.status === 404) return json({ error: 'missing' }, 404);
+  if (now.status) return trouble(now.status);
+  if (!d.undo && now.routine.updated_at !== d.updated_at) return json({ error: 'changed' }, 409);
+  const next = apply(now.routine, changes, !d.undo);
+  if (!next) return json({ error: 'changed' }, 409);
+  if (next.skipped === changes.length) return json({ saved: false, skipped: next.skipped });
+  const put = await api(env, path, s, 'PUT', body(next.routine));
+  if (put.status === 401) return GONE();
+  if (put.status === 429) return trouble(429);
+  if (put.status >= 400 && put.status < 500) return json({ error: 'refused' }, 502);
+  const after = await read();
+  if (after.status) return json({ error: 'unsure' }, 502);
+  const good = equal(next.routine, after.routine);
+  if (!good && equal(now.routine, after.routine)) return json({ error: 'refused' }, 502);        // Hevy kept the old version
+  return json({ saved: true, exact: good, skipped: next.skipped, routine: slimRoutine(after.routine) });
+}
+
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function privacy(env) {
   const name = esc(env.CONTACT_NAME || 'not set'), mail = esc(env.CONTACT_EMAIL || 'not set');
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy · Next Weight for Hevy</title>
-<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><main class="text"><p><a href="/">← Next Weight for Hevy</a></p><h1>Privacy</h1>
-<p>Next Weight for Hevy is an independent companion app. Hevy does not make, run or endorse it.</p>
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy · Add Weight or Stay</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><main class="text"><p><a href="/">← Add Weight or Stay</a></p><h1>Privacy</h1>
+<p>Add Weight or Stay is an independent companion app. Hevy does not make, run or endorse it.</p>
 <h2>Who is responsible</h2><p>${name}, <a href="mailto:${mail}">${mail}</a>. Write to this address for any question or request about your data.</p>
-<h2>What it reads, and why</h2><p>With your permission it reads two things from Hevy, only to work out the next weight for your lifts:</p>
-<ul><li>your 50 most recent workouts: workout names, dates, exercises, weights, reps and RPE;</li><li>your profile, from which it uses only your weight unit (kg or lbs).</li></ul>
-<p>Hevy also sends your notes, photo links and profile details with these. They are dropped straight away and never reach the page. The app cannot change anything in Hevy.</p>
+<h2>What it reads, and why</h2><p>With your permission it reads three things from Hevy, only to work out the next weight for your lifts:</p>
+<ul><li>your 50 most recent workouts: workout names, dates, exercises, weights, reps and RPE;</li><li>your routines: their names, exercises, weights and rep ranges;</li><li>your profile, from which it uses only your weight unit (kg or lbs).</li></ul>
+<p>Hevy also sends your notes, photo links and profile details with these. They are dropped straight away and never reach the page.</p>
+<h2>What it changes</h2><p>Nothing, unless you press Send. Then it saves the weights you ticked in the routine you chose. Hevy only takes a whole routine at once, so the rest of that routine, notes included, passes through the server and goes back unchanged. Undo puts the old weights back.</p>
 <h2>Legal basis</h2><p>Your explicit consent, which you give before connecting. Training data can say something about your health, so the app asks for it separately. You can withdraw it at any time by disconnecting.</p>
 <h2>Where it is kept</h2><ul><li><b>Workouts:</b> not stored. They pass through the server to your browser and are gone when you close the page.</li>
 <li><b>Your Hevy connection:</b> in one encrypted cookie in your browser. It ends after ${DAYS} days without a visit.</li>
-<li><b>Your rep ranges and weight steps:</b> in your browser only.</li></ul>
+<li><b>Your settings, and the old weights for Undo:</b> in your browser only.</li></ul>
 <p>There is no database, no tracking, no advertising and no AI. Nothing is sold, shared, or combined with other people's data.</p>
 <h2>Who else is involved</h2><p>Cloudflare runs the server and handles each request, including your IP address, on servers that may be outside your country. Hevy holds your account.</p>
-<h2>Disconnect and delete</h2><p>Press Disconnect in the app: the cookie and your settings are deleted at once. To also end the permission at Hevy, open your Hevy profile settings, then “Apps and AI plugins”.</p>
+<h2>Disconnect and delete</h2><p>Press Disconnect in the app: the cookie, your settings and the old weights for Undo are deleted at once. To also end the permission at Hevy, open your Hevy profile settings, then “Apps and AI plugins”.</p>
 <h2>Your rights</h2><p>You can ask to see, correct, delete, restrict or move your data, and you can complain to your data protection authority. As nothing about you is stored on the server, there is normally nothing there to send or delete.</p>
 <h2>Age</h2><p>For people aged 16 or over.</p></main></html>`;
 }
@@ -139,19 +184,42 @@ async function route(req, env) {
     if (r.status === 401) return GONE();
     // Units are a nicety: any other failure still keeps the new tokens and falls back to kg.
     const unit = r.ok && (await r.json()).data?.weight_unit === 'lbs' ? 'lbs' : 'kg';
-    return json({ connected: true, unit }, 200, save);
+    return json({ connected: true, unit, send: env.SEND === 'on' }, 200, save);
   }
   if (at === 'GET /api/workouts') {
     const n = Number(url.searchParams.get('page'));
     if (!Number.isInteger(n) || n < 1 || n > MAX_PAGE) return json({ error: 'page' }, 400);
     const s = await open(env, readCookie(req, SESSION));
     if (!s) return GONE();
+    if (s.e < Date.now()) return LATE();
     const r = await api(env, `/v1/workouts?page=${n}&pageSize=10`, s);
     if (r.status === 401) return GONE();
     if (r.status === 404) return json({ pages: 0, workouts: [] });       // a page past the end
     if (!r.ok) return trouble(r.status);
     const d = await r.json();
     return json({ pages: Math.min(d.page_count || 0, MAX_PAGE), workouts: (d.workouts || []).map(slim) });
+  }
+  if (at === 'GET /api/routines') {
+    const n = Number(url.searchParams.get('page'));
+    if (!Number.isInteger(n) || n < 1 || n > MAX_PAGE) return json({ error: 'page' }, 400);
+    const s = await open(env, readCookie(req, SESSION));
+    if (!s) return GONE();
+    if (s.e < Date.now()) return LATE();
+    const r = await api(env, `/v1/routines?page=${n}&pageSize=10`, s);
+    if (r.status === 401) return GONE();
+    if (r.status === 404) return json({ pages: 0, routines: [] });
+    if (!r.ok) return trouble(r.status);
+    const d = await r.json();
+    return json({ pages: Math.min(d.page_count || 0, MAX_PAGE), routines: (d.routines || []).map(slimRoutine) });
+  }
+  if (req.method === 'POST' && url.pathname.startsWith('/api/routine/')) {
+    if (!sameSite) return json({ error: 'origin' }, 403);
+    if (env.SEND !== 'on') return json({ error: 'off' }, 403);
+    const id = url.pathname.slice('/api/routine/'.length), d = await req.json().catch(() => null), changes = readChanges(d);
+    if (!ID.test(id) || !changes) return json({ error: 'bad' }, 400);
+    const s = await open(env, readCookie(req, SESSION));
+    if (!s) return GONE();
+    return s.e < Date.now() ? LATE() : changeWeights(env, s, id, d, changes);
   }
   if (at === 'GET /privacy') return reply(privacy(env), 200, [], { 'content-type': 'text/html; charset=utf-8' });
   return env.ASSETS.fetch(req);

@@ -6,6 +6,7 @@ export const LIMITS = { breakDays: 21, staleDays: 60, jump: 0.10, dropBy: 0.10, 
 
 const round = x => Math.round(x * 100) / 100;
 export const fmt = x => String(round(x));
+export const span = ([a, b]) => a === b ? String(a) : `${a}–${b}`;
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor((s.length - 1) / 2)]; };
 
 /** kg from Hevy -> the unit the user lifts in, undoing the kg rounding of pound plates (61.23 kg -> 135 lbs). */
@@ -24,7 +25,7 @@ export function lifts(workouts, unit) {
       if (!weighted.length) continue;
       if (!by.has(x.id)) by.set(x.id, { id: x.id, sessions: [], seen: new Set() });
       const l = by.get(x.id);
-      Object.assign(l, { title: x.title, workout: w.title });
+      Object.assign(l, { title: x.title, workout: w.title, routine: w.routine ?? null });
       for (const s of weighted) l.seen.add(toUnit(s.kg, unit));
       const sets = weighted.filter(s => s.type !== 'warmup' && s.type !== 'dropset').map(s => ({ weight: toUnit(s.kg, unit), reps: s.reps, rpe: s.rpe ?? null }));
       if (!sets.length) continue;
@@ -56,6 +57,27 @@ export function guessStep(sessions) {
   return best && best[1] >= 2 && best[0] <= tops.at(-1) * 0.2 ? best[0] : null;
 }
 
+export const GOALS = { strength: 'getting stronger', muscle: 'building muscle', both: 'strength and muscle' };
+const PROPOSED = { strength: { big: [3, 6], mid: [5, 8], small: [8, 12] }, muscle: { big: [6, 10], mid: [8, 12], small: [10, 15] }, both: { big: [5, 8], mid: [6, 10], small: [10, 15] } };
+const KINDS = { big: 'a big lift that works many muscles', small: 'a small lift for one muscle', mid: 'a medium lift' };
+/** From the exercise name; anything it does not know counts as medium. */
+export function kindOf(title) {
+  if (/curl|raise|fly|flye|flies|extension|pushdown|kickback|crunch|calf|abduct|adduct|shrug|pullover|face pull|rear delt|pec deck/i.test(title)) return 'small';
+  if (/squat|deadlift|bench press|overhead press|military press|clean|snatch|bent over row|pendlay|hip thrust/i.test(title) && !/dumbbell|machine|cable|smith|split|goblet|single/i.test(title)) return 'big';
+  return 'mid';
+}
+/** A range for this lift: the goal and the kind of lift set the start; a coarse weight step needs a wider range, as about one rep is lost per 3% of weight. */
+export function propose(title, goal, weight, step) {
+  const kind = kindOf(title), jump = step / weight, lost = Math.round(jump / 0.03);
+  let [lo, hi] = PROPOSED[goal][kind];
+  const why = [`This is ${KINDS[kind]}. For ${GOALS[goal]}, ${lo}–${hi} reps is a common place to start.`];
+  if (hi - lo < lost) {
+    hi = Math.min(lo + lost, 30);
+    why.push(`One weight step is ${Math.round(jump * 100)}% here, which costs about ${lost} reps, so the range is wider: up to ${hi}. That way you still land inside it after adding weight.`);
+  }
+  return { range: [lo, hi], why };
+}
+
 const up = (w, step, seen) => seen.find(x => x > w && x <= w + step) ?? round(w + step);
 function lighter(w, step) {
   const target = Math.floor((w * (1 - LIMITS.dropBy) - w) / step + 1e-9);     // whole steps down from w, at least one
@@ -66,14 +88,14 @@ const list = sets => sets.map(s => s.reps).join(', ');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
-export function decide(lift, { unit = 'kg', range, step, now = Date.now() } = {}) {
+export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', step, goal = 'both', now = Date.now() } = {}) {
   const sessions = lift.sessions.slice(-LIMITS.sessions), last = sessions.at(-1), prev = sessions.at(-2);
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
   const [lo, hi] = range || guessRange(sessions);
   const st = step || guessedStep || (unit === 'lbs' ? 5 : 2.5);
   const days = Math.floor((now - new Date(last.date)) / DAY);
-  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, rangeGuessed: !range, stepGuessed: !step, days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
+  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose(lift.title, goal, t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
   const done = (verdict, weight, reps, reason, rule) => ({ ...out, verdict, weight, reps, reason, rule, unsure: unsure(out, verdict, weight, t, sessions, guessedStep, step) });
 
   if (/\bassisted\b/i.test(lift.title)) return done('unknown', null, null, 'Not covered: on assisted lifts more weight makes it easier.', 'The rules assume that more weight is harder, so assisted lifts are left out.');
@@ -94,7 +116,7 @@ export function decide(lift, { unit = 'kg', range, step, now = Date.now() } = {}
         : done('stay', t.weight, [lo, hi], 'Under your range twice, and there is no lighter step to go to.', rule);
     }
     if (t.weight > p.weight * (1 + LIMITS.jump)) return done('stay', t.weight, [lo, hi], `A big jump from ${fmt(p.weight)} ${u}, so fewer reps are normal. Same weight again.`, rule);
-    return done('stay', t.weight, [lo, hi], `First set was ${plural(t.sets[0].reps, 'rep')}, under your ${lo}–${hi}. One off day proves nothing: same weight again.`, rule);
+    return done('stay', t.weight, [lo, hi], `First set was ${plural(t.sets[0].reps, 'rep')}, under your ${span([lo, hi])}. One off day proves nothing: same weight again.`, rule);
   }
   if (reached && enough) {
     const rule = `When every set at your top weight reaches ${hi} reps, go up one step and start again from ${lo}.`;
@@ -108,7 +130,7 @@ export function decide(lift, { unit = 'kg', range, step, now = Date.now() } = {}
 
 function unsure(o, verdict, weight, t, sessions, guessedStep, step) {
   const n = [];
-  if (o.rangeGuessed && verdict !== 'unknown') n.push(`Your rep range. ${o.range[0]}–${o.range[1]} is a guess from your recent sets. Set it below if you aim for something else.`);
+  if (o.rangeFrom === 'sets' && verdict !== 'unknown') n.push(`Which rep range you aim for. ${span(o.range)} is a guess from your recent sets, until you choose one.`);
   if (!step && verdict !== 'unknown') n.push(guessedStep ? `Which weights your gym has. A step of ${fmt(o.step)} ${o.unit} is a guess from the weights you logged.` : `Which weights your gym has. ${fmt(o.step)} ${o.unit} is just a common step.`);
   if (verdict === 'add' && weight / o.top - 1 > LIMITS.jump) n.push(`How the jump will feel. One step is ${Math.round((weight / o.top - 1) * 100)}% here, which is a lot. Fewer reps at first are normal.`);
   if (t.sets.every(s => s.rpe == null)) n.push('How hard it felt. You logged no RPE on these sets.');

@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { seal, open } from '../src/worker.js';
 import { fakeHevy } from './fake-hevy.js';
+import { equal, reverse } from '../public/routine.js';
 
 const O = 'https://app.example';
 async function client(t, options) {
   const hevy = await fakeHevy(options); t.after(hevy.close);
   const jar = new Map(), env = { ...hevy.env, ASSETS: { fetch: () => new Response('page') } };
-  const call = async (method, path, { origin = O, form } = {}) => {
+  const call = async (method, path, { origin = O, form, data } = {}) => {
     const headers = { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') }; if (method === 'POST' && origin) headers.origin = origin;
-    const r = await worker.fetch(new Request(O + path, { method, headers, body: form && new URLSearchParams(form) }), env);
+    const r = await worker.fetch(new Request(O + path, { method, headers, body: data ? JSON.stringify(data) : form && new URLSearchParams(form) }), env);
     for (const c of r.headers.getSetCookie()) { assert.match(c, /^__Host-.*Path=\/; Secure; HttpOnly; SameSite=Lax/); const [, k, v] = c.match(/^([^=]+)=([^;]*)/); if (/Max-Age=0$/.test(c)) jar.delete(k); else jar.set(k, v); }
     return r;
   };
@@ -24,7 +25,7 @@ async function client(t, options) {
 test('connect, read, disconnect; nothing private passes through', async t => {
   const c = await client(t);
   assert.equal((await c.connect()).headers.get('location'), '/');
-  assert.deepEqual(await (await c.call('POST', '/api/session')).json(), { connected: true, unit: 'kg' });
+  assert.deepEqual(await (await c.call('POST', '/api/session')).json(), { connected: true, unit: 'kg', send: true });
   const text = await (await c.call('GET', '/api/workouts?page=1')).text();
   assert.ok(text.includes('Bench Press')); assert.ok(!/PRIVATE|secret-workout/.test(text));
   const kept = await open(c.env, c.jar.get('__Host-session')); assert.deepEqual(Object.keys(kept).sort(), ['a', 'consent', 'e', 'r']);
@@ -81,4 +82,48 @@ test('missing key fails closed; privacy page is escaped', async t => {
   const c = await client(t); await c.connect(); delete c.env.COOKIE_KEY;
   const log = console.error; console.error = () => {}; assert.equal((await c.call('POST', '/api/session')).status, 500); console.error = log;
   const p = await (await c.call('GET', '/privacy')).text(); assert.ok(p.includes('Test &#60;Person&#62;')); assert.ok(!p.includes('<Person>'));
+});
+
+const BENCH = [1, 2, 3].map(set => ({ id: 'bench', nth: 0, set, from: 80, to: 82.5 }));
+async function ready(t, o) {
+  const c = await client(t, o); await c.connect();
+  c.routine = async () => (await (await c.call('GET', '/api/routines?page=1')).json()).routines.find(r => r.id === 'r-push');
+  c.change = (undo, changes, updated_at, more) => c.call('POST', '/api/routine/r-push', { data: { undo, changes, updated_at }, ...more });
+  c.bench = () => c.hevy.st.routines[0].exercises[0].sets.map(s => s.weight_kg);
+  return c;
+}
+test('send changes only the weights; undo gives back the same routine', async t => {
+  const c = await ready(t), before = structuredClone(c.hevy.st.routines[0]), r = await c.routine();
+  assert.ok(!JSON.stringify(r).includes('PRIVATE'));
+  const d = await (await c.change(false, BENCH, r.updated_at)).json();
+  assert.equal(d.saved, true); assert.equal(d.exact, true); assert.ok(!JSON.stringify(d).includes('PRIVATE'));
+  assert.deepEqual(c.bench(), [40, 82.5, 82.5, 82.5]);
+  assert.equal((await (await c.change(true, reverse(BENCH))).json()).exact, true);
+  assert.ok(equal(before, c.hevy.st.routines[0])); assert.equal(c.hevy.st.routines[0].exercises[1].pinned_notes[0].content, 'PRIVATE note'); assert.equal(c.hevy.st.routines[0].folder_id, 7);
+});
+test('a routine edited meanwhile is not overwritten; undo leaves edited sets alone', async t => {
+  const c = await ready(t), r = await c.routine();
+  c.hevy.st.routines[0].updated_at = 'later'; assert.equal((await c.change(false, BENCH, r.updated_at)).status, 409);
+  c.hevy.st.routines[0].exercises[0].sets[1].weight_kg = 85; assert.equal((await c.change(false, BENCH, 'later')).status, 409); assert.equal(c.hevy.st.puts, undefined);
+  c.hevy.st.routines[0].exercises[0].sets.forEach((s, i) => { s.weight_kg = [40, 90, 82.5, 82.5][i]; });
+  assert.equal((await (await c.change(true, reverse(BENCH))).json()).skipped, 1); assert.deepEqual(c.bench(), [40, 90, 80, 80]);
+});
+test('undo with nothing left to undo writes nothing', async t => {
+  const c = await ready(t); assert.equal((await (await c.change(true, reverse(BENCH))).json()).saved, false); assert.equal(c.hevy.st.puts, undefined);
+});
+test('Hevy refuses, breaks, is unreadable afterwards, or changes more than asked: each is told apart', async t => {
+  const c = await ready(t), r = await c.routine(), err = async () => (await (await c.change(false, BENCH, r.updated_at)).json()).error;
+  c.hevy.st.failPut = 400; assert.equal(await err(), 'refused'); c.hevy.st.failPut = 500; assert.equal(await err(), 'refused'); c.hevy.st.failPut = 429; assert.equal(await err(), 'busy'); c.hevy.st.failPut = 0;
+  c.hevy.st.failReadBack = true; assert.equal(await err(), 'unsure'); c.hevy.st.failReadBack = false;
+  const d = await ready(t); d.hevy.st.spoil = true; const x = await (await d.change(false, BENCH, (await d.routine()).updated_at)).json(); assert.equal(x.saved, true); assert.equal(x.exact, false);
+});
+test('sending: switched off, foreign site, bad input, missing routine, late token', async t => {
+  const c = await ready(t), r = await c.routine();
+  assert.equal((await c.change(false, BENCH, r.updated_at, { origin: 'https://evil.example' })).status, 403);
+  for (const bad of [[], [{ ...BENCH[0], to: 0 }], [{ ...BENCH[0], to: '90' }], [{ ...BENCH[0], set: -1 }], [{ ...BENCH[0], id: '../x' }], [null]]) assert.equal((await c.change(false, bad, r.updated_at)).status, 400);
+  assert.equal((await c.call('POST', '/api/routine/nope', { data: { undo: false, changes: BENCH, updated_at: '' } })).status, 404);
+  assert.equal((await c.call('POST', '/api/routine/..%2Fuser', { data: { undo: false, changes: BENCH, updated_at: '' } })).status, 400);
+  c.env.SEND = 'off'; assert.equal((await c.change(false, BENCH, r.updated_at)).status, 403); assert.equal((await (await c.call('POST', '/api/session')).json()).send, false); c.env.SEND = 'on';
+  c.jar.set('__Host-session', await seal(c.env, { a: 'x', r: 'y', e: 1 })); assert.equal((await (await c.change(false, BENCH, r.updated_at)).json()).error, 'expired'); assert.ok(c.jar.has('__Host-session'));
+  assert.equal(c.hevy.st.puts, undefined);
 });

@@ -1,13 +1,14 @@
-# Next Weight for Hevy
+# Add Weight or Stay
 
-**Try it:** https://app.nextweight.workers.dev
+**Try it:** https://app.addweightorstay.workers.dev
 
 An independent companion app for [Hevy](https://www.hevyapp.com). It reads the workouts you already log and shows, lift by lift, whether to **add weight, stay or go lighter**, with the reason. Not made or endorsed by Hevy.
 
 - **Why?** on every lift: the rule, the exact sets it used, and what the data can't tell.
 - **It says when it doesn't know.** One session, or an assisted lift: no number.
-- **It fits your gym.** Rep range and weight step are first guessed from your own sets, marked as a guess, and yours to change.
-- **Read-only, and no database.** No AI, no ads, no tracking.
+- **It proposes a rep range** for each lift from your goal, the kind of lift and how big one weight step is, with the reason. The range you set in your Hevy routine, or here, always comes first.
+- **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. Undo puts the old ones back. Nothing changes in Hevy unless you press Send.
+- **No database.** No AI, no ads, no tracking.
 
 ## The rules
 
@@ -24,7 +25,9 @@ All in [`public/engine.js`](public/engine.js): plain arithmetic on your own work
 
 ## Your data
 
-The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Permissions: `read-workout` and `read-profile` (for kg or lbs).
+The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts and routines pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings and the old weights for Undo stay in your browser. Permissions: `read-workout`, `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
+
+Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights, saves, reads it back and compares everything ([`public/routine.js`](public/routine.js)).
 
 ## Run it
 
@@ -37,4 +40,4 @@ npm run demo
 node tests/browser-check.js
 ```
 
-To deploy your own: create an OAuth app at [developers.hevy.com](https://developers.hevy.com) with the redirect address `https://<your address>/oauth/callback`, set the secrets named in `wrangler.toml` with `npx wrangler secret put`, then `npm run deploy`.
+To deploy your own: create an OAuth app at [developers.hevy.com](https://developers.hevy.com) with the redirect address `https://<your address>/oauth/callback`, set the secrets named in `wrangler.toml` with `npx wrangler secret put`, then `npm run deploy`. Sending is off until the variable `SEND` is `on`.

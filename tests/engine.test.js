@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lifts, decide, toUnit, guessStep, guessRange } from '../public/engine.js';
-import { sample } from '../public/sample.js';
+import { propose, kindOf } from '../public/engine.js';
+import { sample, sampleRoutines } from '../public/sample.js';
+import { preview, apply, reverse, routineRange, body, toKg, joinUndo } from '../public/routine.js';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 // rows: [days ago, [[kg, reps, type?, rpe?], ...]]
@@ -62,4 +64,35 @@ test('any mix of sets gives a sane answer', () => {
     if (r.verdict === 'unknown') assert.equal(r.weight, null);
     else { assert.ok(r.weight > 0 && Number.isFinite(r.weight)); assert.equal(Math.sign(r.weight - top), { add: 1, stay: 0, lighter: -1 }[r.verdict]); }
   }
+});
+
+test('proposed ranges follow the goal and the kind of lift', () => {
+  assert.equal(kindOf('Squat (Barbell)'), 'big'); assert.equal(kindOf('Leg Extension (Machine)'), 'small'); assert.equal(kindOf('Bench Press (Dumbbell)'), 'mid'); assert.equal(kindOf('كتف'), 'mid');
+  assert.deepEqual(propose('Squat (Barbell)', 'strength', 100, 2.5).range, [3, 6]); assert.deepEqual(propose('Leg Extension (Machine)', 'muscle', 60, 2.5).range, [10, 15]);
+});
+test('a coarse weight step widens the proposal, within reason', () => {
+  const r = propose('Lateral Raise (Dumbbell)', 'both', 10, 2.5); assert.deepEqual(r.range, [10, 18]); assert.match(r.why.join(' '), /25%/);
+  assert.equal(propose('Lateral Raise', 'both', 1, 5).range[1], 30);
+});
+test('range: yours, then the routine, then a guess', () => {
+  const R = sampleRoutines()[0]; assert.deepEqual(routineRange(R, 'bench'), [5, 8]); assert.equal(routineRange(R, 'ohp'), null); assert.equal(routineRange(undefined, 'x'), null);
+  assert.equal(run([[9, x3(80, 7)], [2, x3(80, 8)]], { rangeFrom: 'routine' }).rangeFrom, 'routine'); assert.equal(decide(make([[9, x3(80, 7)], [2, x3(80, 8)]]), { now: NOW }).rangeFrom, 'sets');
+  assert.equal(run([[9, x3(80, 5)], [2, x3(80, 5)]], { range: [5, 5] }).verdict, 'add');
+});
+const rt = (...sets) => ({ id: 'r', title: 'R', exercises: [{ exercise_template_id: 'x', title: 'X', sets: sets.map(([weight_kg, type = 'normal']) => ({ type, weight_kg, rep_range: null })) }] });
+const res = (weight, verdict = 'add') => [{ id: 'x', weight, verdict, old: false }];
+test('preview: warm-ups and lighter sets stay, empty weights are filled, equal weights are not sent', () => {
+  const p = preview(rt([40, 'warmup'], [80], [80], [60]), res(82.5), 'kg'); assert.deepEqual(p[0].changes.map(c => c.set), [1, 2]); assert.equal(p[0].lighterStay, true);
+  assert.equal(preview(rt([null], [null]), res(20), 'kg')[0].from, null); assert.deepEqual(preview(rt([80], [80]), res(80, 'stay'), 'kg'), []);
+  assert.deepEqual(preview(rt([80]), [{ ...res(82.5)[0], old: true }], 'kg'), []); assert.deepEqual(preview(rt([80]), res(null, 'unknown'), 'kg'), []);
+});
+test('pounds survive the trip to Hevy and back', () => { for (const lb of [45, 137.5, 140, 225]) { assert.equal(toUnit(toKg(lb, 'lbs'), 'lbs'), lb); assert.deepEqual(preview(rt([toKg(lb, 'lbs')]), res(lb), 'lbs'), []); } });
+test('apply then reverse gives the same routine; empty weights become empty again', () => {
+  const r = rt([null], [80]), c = preview(r, res(82.5), 'kg')[0].changes; assert.deepEqual(apply(apply(r, c, true).routine, reverse(c), false).routine, r); assert.equal(apply(rt([70], [70]), c, true), null);
+});
+test('the body sent to Hevy never has an empty rep range and keeps a folder', () => { const b = body({ ...rt([80]), folder_id: 3 }).routine; assert.ok(!('rep_range' in b.exercises[0].sets[0])); assert.equal(b.folder_id, 3); });
+test('two sends close together undo as one; an old send does not', () => {
+  const c = (id, from, to) => ({ id, nth: 0, set: 0, from, to }), first = { at: new Date(NOW - 60e3).toISOString(), changes: [c('a', 80, 82.5), c('b', 20, 22)] };
+  assert.deepEqual(joinUndo(first, [c('a', 82.5, 85), c('d', 5, 6)], NOW), [c('b', 20, 22), c('a', 80, 85), c('d', 5, 6)]);
+  assert.deepEqual(joinUndo(first, [c('a', 82.5, 85)], NOW + 864e5), [c('a', 82.5, 85)]); assert.deepEqual(joinUndo(undefined, [c('a', 1, 2)]), [c('a', 1, 2)]);
 });

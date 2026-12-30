@@ -11,3 +11,4 @@ binding = "ASSETS"
 
 # Set with `wrangler secret put NAME`, never here:
 # HEVY_CLIENT_ID, HEVY_CLIENT_SECRET, COOKIE_KEY, CONTACT_NAME, CONTACT_EMAIL
+# SEND = "on" (under [vars]) turns on sending to Hevy; anything else keeps the app read-only.
