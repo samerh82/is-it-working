@@ -57,8 +57,8 @@ export function guessStep(sessions) {
   return best && best[1] >= 2 && best[0] <= tops.at(-1) * 0.2 ? best[0] : null;
 }
 
-export const GOALS = { strength: 'getting stronger', muscle: 'building muscle', both: 'strength and muscle' };
-const PROPOSED = { strength: { big: [3, 6], mid: [5, 8], small: [8, 12] }, muscle: { big: [6, 10], mid: [8, 12], small: [10, 15] }, both: { big: [5, 8], mid: [6, 10], small: [10, 15] } };
+export const STYLES = { heavy: 'Heavy, fewer reps', middle: 'In between', light: 'Lighter, more reps' };
+const PROPOSED = { heavy: { big: [3, 6], mid: [5, 8], small: [8, 12] }, middle: { big: [5, 8], mid: [6, 10], small: [10, 15] }, light: { big: [6, 10], mid: [8, 12], small: [12, 20] } };
 const KINDS = { big: 'a big lift that works many muscles', small: 'a small lift for one muscle', mid: 'a medium lift' };
 /** From the exercise name; anything it does not know counts as medium. */
 export function kindOf(title) {
@@ -66,11 +66,11 @@ export function kindOf(title) {
   if (/squat|deadlift|bench press|overhead press|military press|clean|snatch|bent over row|pendlay|hip thrust/i.test(title) && !/dumbbell|machine|cable|smith|split|goblet|single/i.test(title)) return 'big';
   return 'mid';
 }
-/** A range for this lift: the goal and the kind of lift set the start; a coarse weight step needs a wider range, as about one rep is lost per 3% of weight. */
-export function propose(title, goal, weight, step) {
+/** A range for this lift: how the user likes to train and the kind of lift set the start; a coarse weight step needs a wider range, as about one rep is lost per 3% of weight. */
+export function propose(title, style, weight, step) {
   const kind = kindOf(title), jump = step / weight, lost = Math.round(jump / 0.03);
-  let [lo, hi] = PROPOSED[goal][kind];
-  const why = [`This is ${KINDS[kind]}. For ${GOALS[goal]}, ${lo}–${hi} reps is a common place to start.`];
+  let [lo, hi] = PROPOSED[style][kind];
+  const why = [`This is ${KINDS[kind]}. For “${STYLES[style].toLowerCase()}”, ${lo}–${hi} reps is a common place to start.`];
   if (hi - lo < lost) {
     hi = Math.min(lo + lost, 30);
     why.push(`One weight step is ${Math.round(jump * 100)}% here, which costs about ${lost} reps, so the range is wider: up to ${hi}. That way you still land inside it after adding weight.`);
@@ -88,14 +88,14 @@ const list = sets => sets.map(s => s.reps).join(', ');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
-export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', step, goal = 'both', now = Date.now() } = {}) {
+export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', step, style = 'middle', now = Date.now() } = {}) {
   const sessions = lift.sessions.slice(-LIMITS.sessions), last = sessions.at(-1), prev = sessions.at(-2);
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
   const [lo, hi] = range || guessRange(sessions);
   const st = step || guessedStep || (unit === 'lbs' ? 5 : 2.5);
   const days = Math.floor((now - new Date(last.date)) / DAY);
-  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose(lift.title, goal, t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
+  const out = { id: lift.id, title: lift.title, workout: lift.workout, unit: u, range: [lo, hi], step: st, rangeFrom: range ? rangeFrom : 'sets', stepGuessed: !step, proposal: propose(lift.title, style, t.weight, st), history: sessions.map(s => ({ date: s.date, weight: top(s).weight, reps: top(s).sets.map(x => x.reps) })), days, last: sessions.slice(-4).reverse(), top: t.weight, old: days > LIMITS.staleDays };
   const done = (verdict, weight, reps, reason, rule) => ({ ...out, verdict, weight, reps, reason, rule, unsure: unsure(out, verdict, weight, t, sessions, guessedStep, step) });
 
   if (/\bassisted\b/i.test(lift.title)) return done('unknown', null, null, 'Not covered: on assisted lifts more weight makes it easier.', 'The rules assume that more weight is harder, so assisted lifts are left out.');

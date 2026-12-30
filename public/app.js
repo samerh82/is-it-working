@@ -1,4 +1,4 @@
-import { lifts, decide, fmt, span } from './engine.js';
+import { lifts, decide, fmt, span, STYLES } from './engine.js';
 import { sample, sampleRoutines } from './sample.js';
 import { routineRange, preview, apply, reverse, joinUndo } from './routine.js';
 
@@ -16,7 +16,7 @@ const PROBLEMS = {
 };
 let data = null, demo = false, busy = false;           // workouts stay in memory only
 
-// Three small boxes in this browser: settings per lift, the goal, and the old weights for Undo. The example keeps them in memory.
+// Three small boxes in this browser: settings per lift, how you like to train, and the old weights for Undo. The example keeps them in memory.
 const memory = {};
 const box = {
   all(name) { if (demo || memory[name]) return memory[name] ||= {}; try { return JSON.parse(localStorage.getItem(name)) || {}; } catch { return {}; } },
@@ -27,9 +27,9 @@ const box = {
     if (demo) return true;
     try { localStorage.setItem(name, JSON.stringify(all)); return true; } catch { memory[name] = all; return false; }
   },
-  clear() { for (const k of ['settings', 'goal', 'undo']) { delete memory[k]; if (!demo) try { localStorage.removeItem(k); } catch { /* nothing was stored */ } } },
+  clear() { for (const k of ['settings', 'style', 'undo']) { delete memory[k]; if (!demo) try { localStorage.removeItem(k); } catch { /* nothing was stored */ } } },
 };
-const goal = () => box.get('goal', 'is') || 'both';
+const style = () => { const x = box.get('style', 'is'); return Object.hasOwn(STYLES, x) ? x : 'middle'; };
 
 function el(tag, props = {}, ...kids) {                // text only, never HTML: lift names come from users
   const e = Object.assign(document.createElement(tag), props);
@@ -42,7 +42,7 @@ const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', mon
 const ago = n => n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
 function judge(l) {                                     // your own range first, then the one in your routine, then a guess
   const mine = box.get('settings', l.id) || {}, set = mine.range ? null : rangeInHevy(l);
-  return { ...decide(l, { unit: data.unit, goal: goal(), ...(set && { range: set, rangeFrom: 'routine' }), ...mine }), routine: l.routine };
+  return { ...decide(l, { unit: data.unit, style: style(), ...(set && { range: set, rangeFrom: 'routine' }), ...mine }), routine: l.routine };
 }
 function rangeInHevy(l) {
   for (const r of [...data.routines].sort((a, b) => (b.id === l.routine) - (a.id === l.routine))) { const x = routineRange(r, l.id); if (x) return x; }
@@ -83,10 +83,10 @@ async function load() {
 // A proposal is shown until the user picks a range here, and only when it differs from what they do now.
 const offered = r => r.verdict !== 'unknown' && r.rangeFrom !== 'you' && span(r.proposal.range) !== span(r.range);
 
-function goalPicker() {
-  const pick = (id, text) => el('button', { type: 'button', textContent: text, ariaPressed: String(goal() === id), onclick: () => { box.set('goal', 'is', id); renderList(); } });
-  return el('div', {}, el('p', { className: 'small', id: 'goal', textContent: 'What do you train for? The proposed rep ranges follow this.' }),
-    el('div', { className: 'segment' }, pick('strength', 'Strength'), pick('muscle', 'Muscle'), pick('both', 'Both')));
+function stylePicker() {
+  const pick = ([id, text]) => el('button', { type: 'button', textContent: text, ariaPressed: String(style() === id), onclick: () => { box.set('style', 'is', id); renderList(); } });
+  return el('div', { className: 'style' }, el('h2', { textContent: 'How do you like to train?' }), el('div', { className: 'segment' }, ...Object.entries(STYLES).map(pick)),
+    el('p', { className: 'small', textContent: 'This only changes the rep ranges we propose. You build strength and muscle with all three, but heavy sets are a bit better for strength.' }));
 }
 
 /** What you did, next to what comes next. */
@@ -126,7 +126,7 @@ function renderList() {
   if (demo) page.append(el('p', { className: 'lead', textContent: 'This is an example with made-up workouts.' }));
   if (!all.length) page.append(el('p', { className: 'lead', textContent: data.count ? 'No lifts with weights in your last 50 workouts.' : 'There are no workouts in your Hevy account yet. Log two, then come back.' }));
   else if (!fresh.length) page.append(el('p', { className: 'lead', textContent: 'No lifts in the last 60 days.' }));
-  if (fresh.length) page.append(goalPicker());
+  if (fresh.length) page.append(stylePicker());
   for (const [id, rs] of groups) {
     const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id);
     const rows = routine ? preview(routine, all, data.unit) : [];
@@ -144,7 +144,7 @@ function renderList() {
 
 const FROM = { you: x => `${x}, chosen by you.`, routine: x => `${x}, from your Hevy routine.`, sets: x => `${x}, a guess from your recent sets.` };
 function offer(lift, r, save, mine) {
-  const p = r.proposal, then = decide(lift, { unit: data.unit, goal: goal(), ...mine, range: p.range });
+  const p = r.proposal, then = decide(lift, { unit: data.unit, style: style(), ...mine, range: p.range });
   return el('div', { className: 'card offer' }, el('p', { className: 'small', textContent: 'Proposed for you' }), el('p', { className: 'range', textContent: `${span(p.range)} reps` }),
     ...p.why.map(t => el('p', { textContent: t })), el('p', { textContent: 'Muscle grows over a wide range of reps when the sets are hard, so keep yours if you like it.' }),
     el('p', { textContent: then.weight === r.weight ? `Your next weight stays ${fmt(r.weight)} ${r.unit}.` : `Your next weight would be ${fmt(then.weight)} ${r.unit} instead of ${fmt(r.weight)} ${r.unit}.` }),

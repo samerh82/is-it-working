@@ -66,13 +66,14 @@ test('any mix of sets gives a sane answer', () => {
   }
 });
 
-test('proposed ranges follow the goal and the kind of lift', () => {
+test('proposed ranges follow the style and the kind of lift', () => {
   assert.equal(kindOf('Squat (Barbell)'), 'big'); assert.equal(kindOf('Leg Extension (Machine)'), 'small'); assert.equal(kindOf('Bench Press (Dumbbell)'), 'mid'); assert.equal(kindOf('كتف'), 'mid');
-  assert.deepEqual(propose('Squat (Barbell)', 'strength', 100, 2.5).range, [3, 6]); assert.deepEqual(propose('Leg Extension (Machine)', 'muscle', 60, 2.5).range, [10, 15]);
+  assert.deepEqual(propose('Squat (Barbell)', 'heavy', 100, 2.5).range, [3, 6]); for (const t of ['Squat (Barbell)', 'Lat Pulldown', 'Leg Extension']) assert.equal(new Set(['heavy', 'middle', 'light'].map(g => String(propose(t, g, 100, 1).range))).size, 3);
+  assert.deepEqual(propose('Leg Extension (Machine)', 'light', 60, 2.5).range, [12, 20]);
 });
 test('a coarse weight step widens the proposal, within reason', () => {
-  const r = propose('Lateral Raise (Dumbbell)', 'both', 10, 2.5); assert.deepEqual(r.range, [10, 18]); assert.match(r.why.join(' '), /25%/);
-  assert.equal(propose('Lateral Raise', 'both', 1, 5).range[1], 30);
+  const r = propose('Lateral Raise (Dumbbell)', 'middle', 10, 2.5); assert.deepEqual(r.range, [10, 18]); assert.match(r.why.join(' '), /25%/);
+  assert.equal(propose('Lateral Raise', 'middle', 1, 5).range[1], 30);
 });
 test('range: yours, then the routine, then a guess', () => {
   const R = sampleRoutines()[0]; assert.deepEqual(routineRange(R, 'bench'), [5, 8]); assert.equal(routineRange(R, 'ohp'), null); assert.equal(routineRange(undefined, 'x'), null);
