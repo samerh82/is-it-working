@@ -41,6 +41,7 @@ It says "too early" when there is too little to go on, ignores changes smaller t
 | What you did | Next time |
 |---|---|
 | Every set at your top weight, as many as your routine has, reached the top of the range | One step up |
+| The same, and you already raised it in your routine | Your number, not ours |
 | Some sets are still under it | Same weight, add reps |
 | First set under the range, once | Same weight: one off day proves nothing |
 | First set under the range, twice in a row at the same weight | About 10% lighter |

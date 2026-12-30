@@ -95,7 +95,7 @@ function wayBack(lift, gone, st, usual, lo) {
 }
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
-export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, gone = null, newest = null, now = Date.now() } = {}) {
+export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, gone = null, newest = null, planned = null, now = Date.now() } = {}) {
   const sessions = lift.sessions.slice(-LIMITS.sessions), last = sessions.at(-1), prev = sessions.at(-2);
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
@@ -135,7 +135,10 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
   if (reached && enough) {
     const rule = `When ${usual > 1 ? `all ${usual} sets at your top weight reach` : 'your set at your top weight reaches'} ${hi} reps, go up one step and start again from ${lo}.`;
     if (days >= LIMITS.breakDays) return done('stay', t.weight, [lo, hi], `You earned more weight, but that was ${days} days ago. Repeat ${w} ${u} first.`, rule + ` After ${LIMITS.breakDays} days or more without the lift, repeat the old weight first.`);
-    return done('add', up(t.weight, st, lift.seen), [lo, hi], `Every set at ${w} ${u} reached ${hi} reps.`, rule);
+    const next = up(t.weight, st, lift.seen);
+    // You already raised it in your routine: your number counts, not our guess of the step. A far bigger one is more likely another machine or a typo.
+    if (planned > t.weight && planned <= Math.max(next, t.weight * 1.3)) { out.ready = true; return done('add', planned, [lo, hi], `Every set at ${w} ${u} reached ${hi} reps, and your Hevy routine already has ${fmt(planned)} ${u}.`, rule); }
+    return done('add', next, [lo, hi], `Every set at ${w} ${u} reached ${hi} reps.`, rule);
   }
   if (reached) return done('stay', t.weight, [lo, hi], `${hi} reps reached, but on ${plural(t.sets.length, 'set')} instead of ${sets ? `the ${usual} in your routine` : `your usual ${usual}`}.`, `More weight is due when all ${usual} sets reach ${hi} reps, not just some.`);
   const short = t.sets.filter(s => s.reps < hi).length;

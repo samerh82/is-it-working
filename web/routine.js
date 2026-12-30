@@ -18,6 +18,12 @@ export function routineSets(routine, id) {
   return work.filter(s => !s.weight_kg || same(s.weight_kg, top)).length || null;
 }
 
+/** The top working weight the routine has for this lift, in the user's unit, or null. */
+export function routineTop(routine, id, unit) {
+  const top = Math.max(0, ...(routine?.exercises || []).filter(x => x.exercise_template_id === id).flatMap(x => x.sets).filter(WORK).map(s => s.weight_kg || 0));
+  return top ? toUnit(top, unit) : null;
+}
+
 /** What sending would change: one row per lift, with a change per set. Only working sets at the routine's top weight, or with no weight yet. */
 export function preview(routine, results, unit) {
   const by = new Map(results.map(r => [r.id, r])), count = {}, rows = [];

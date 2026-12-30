@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { lifts, decide, toUnit, guessStep, guessRange } from '../web/engine.js';
 import { propose, groupLifts } from '../web/engine.js';
 import { sample, sampleRoutines } from '../web/sample.js';
-import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo, warmups, pattern, equal } from '../web/routine.js';
+import { preview, apply, reverse, routineRange, routineSets, body, toKg, joinUndo, warmups, pattern, equal, routineTop } from '../web/routine.js';
 
 const NOW = Date.parse('2027-01-10T12:00:00Z');
 // rows: [days ago, [[kg, reps, type?, rpe?], ...]]
@@ -136,4 +136,14 @@ test('routines you left go to the older lifts, counted from your latest workout'
   g = groupLifts(all.map(x => ({ ...x, days: x.days + 15 })).map(x => ({ ...x, old: x.days > 60 }))); assert.deepEqual(names(g), ['A', 'B', 'rare']);      // after a holiday the same list
   g = groupLifts(all, id => id === 'gone'); assert.ok(names(g).includes('gone'));                       // an Undo waits there
   assert.deepEqual(groupLifts([]), { groups: new Map(), old: [] });
+});
+
+test('a weight you already raised in your routine counts, not our guess of the step', () => {
+  const earned = [[9, x3(60, 7)], [2, x3(60, 8)]], go = planned => run(earned, { planned });
+  let r = go(65); assert.equal(r.weight, 65); assert.equal(r.ready, true); assert.match(r.reason, /already has 65 kg/); assert.equal(r.verdict, 'add');
+  for (const p of [60, 55, null, 100]) { r = go(p); assert.equal(r.weight, 62.5); assert.ok(!r.ready); }
+  r = run([[9, x3(5, 7)], [2, x3(5, 8)]], { planned: 7.5 }); assert.equal(r.weight, 7.5);                     // one step can be over 30% on small weights
+  r = run([[9, x3(60, 7)], [2, x3(60, 7)]], { planned: 65 }); assert.equal(r.verdict, 'stay'); assert.equal(r.weight, 60);
+  const rt = { exercises: [{ exercise_template_id: 'x', sets: [{ type: 'warmup', weight_kg: 90 }, { type: 'normal', weight_kg: 60 }, { type: 'normal', weight_kg: 65 }] }] };
+  assert.equal(routineTop(rt, 'x', 'kg'), 65); assert.equal(routineTop(rt, 'y', 'kg'), null); assert.equal(routineTop(undefined, 'x', 'kg'), null); assert.equal(routineTop(rt, 'x', 'lbs'), toUnit(65, 'lbs'));
 });
