@@ -168,7 +168,7 @@ function answer(v) {
   const kg = v.weight && Math.round((showWeight(v.weight.to, data.unit) - showWeight(v.weight.from, data.unit)) * 10) / 10, cm = v.waist && Math.round((showWaist(v.waist.to, data.unit) - showWaist(v.waist.from, data.unit)) * 10) / 10;
   const weeks = d => `in ${Math.round(d / 7)} weeks`;
   return [el('span', { className: 'verdict ' + (TONE[v.answer] || 'stay'), textContent: v.answer }), el('span', { className: 'line', textContent: v.line }),
-    el('span', { className: 'facts' }, fact('Lifts', n ? `${v.up} of ${n}` : '–', n ? 'stronger' : 'too early'),
+    el('span', { className: 'facts' }, fact('Strength', n >= RULES.minLifts ? signed(Math.round(v.power.pct), '%').replace(' %', '%') : '–', n >= RULES.minLifts ? `in ${v.power.weeks} weeks` : 'too early'),
       fact('Weight', v.weight ? signed(kg, u.weight) : '–', v.weight ? weeks(v.weight.days) : 'not enough yet'),
       fact('Waist', v.waist ? small(v.waist.cm, RULES.cm) ? 'Same' : signed(cm, u.waist) : '–', v.waist ? weeks(v.waist.days) : 'not enough yet')),
     el('span', { className: 'side next do ' + (TONE[v.answer] || 'stay') }, el('span', { className: 'label', textContent: 'One thing to change' }), el('span', { className: 'todo', textContent: v.todo }))];
@@ -203,7 +203,7 @@ function renderWorking() {
     el('section', { className: 'routine answer ask' }, ...answer(v), el('p', { textContent: v.why })),
     panel({ id: 'w-lifts', title: 'Your lifts', when: v.lifts.length ? `${v.up} stronger · ${v.steady} steady · ${v.down} weaker` : 'Too early to compare', fold: flip(unfolded, 'w-lifts') },
       el('div', {}, ...v.lifts.map(l => el('a', { className: 'liftline', href: '#lift/' + encodeURIComponent(l.id) }, el('span', { textContent: l.title }), chip(l)))),
-      el('p', { className: 'small', textContent: `Your best of the last 30 days against your first 3 sessions, up to 90 days back. ${RULES.real}% or more counts; less can be a good or a bad day.${left > 0 ? ` ${left} more ${left === 1 ? 'lift has' : 'lifts have'} too few sessions.` : ''}` }),
+      el('p', { className: 'small', textContent: `The average of your last sessions against as many first ones, up to 90 days back. The answer uses the middle of all your lifts, because one lift alone jumps up and down too much.${v.power.noise ? ` For you, one session is about ${Math.max(1, Math.round(v.power.noise))}% better or worse by chance.` : ''}${left > 0 ? ` ${left} more ${left === 1 ? 'lift has' : 'lifts have'} too few sessions.` : ''}` }),
       v.jumped.length ? el('p', { className: 'small', textContent: `Compared only from a sudden jump on, as that is usually another machine or setting: ${v.jumped.join(', ')}.` }) : ''),
     panel({ id: 'w-body', title: 'Your weight and waist', when: v.body.length ? 'From Hevy, or typed here' : 'Nothing yet', fold: flip(unfolded, 'w-body') },
       rows.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Date' }), el('th', { textContent: u.weight }), el('th', { textContent: `Waist, ${u.waist}` }), el('th', {}))),
@@ -212,7 +212,7 @@ function renderWorking() {
         : el('p', { textContent: 'Log your body weight and waist in Hevy, or type them here. Two waist numbers at least 3 weeks apart are enough.' }),
       el('p', { className: 'small', textContent: 'Measure your waist at your navel, in the morning, relaxed. What you type stays in this browser and is not sent to Hevy.' }), form),
     panel({ id: 'w-rules', title: 'How it decides', when: 'The rules, in order', fold: flip(unfolded, 'w-rules') }, el('ol', { className: 'unsure' }, ...[
-      '10 days or more without training: start lighter.', '2 or more lifts drop a rep twice in a row: take an easy week.', `At least half of your lifts are ${RULES.real}% stronger: it works. Your waist then shows if you gain fat too.`,
+      '10 days or more without training: start lighter.', '2 or more of your lifts, and at least 4 in 10, drop a rep twice in a row: take an easy week.', `The middle of your lifts is up by more than chance (at least ${RULES.real}%): it works. Your waist then shows if you gain fat too.`,
       `Waist: ${showWaist(RULES.cm, data.unit)} ${u.waist} or more counts. Weight: ${showWeight(RULES.kg, data.unit)} ${u.weight} or more counts. Less is measuring error.`, `Losing over ${RULES.fastLoss}% of your body weight a week is fast.`, `Steady for ${RULES.easyWeeks} weeks without a rest: an easy week may help.`].map(t => el('li', { textContent: t })))),
     panel({ id: 'unsure-w', title: 'What your data can’t tell', when: '4 things to keep in mind', fold: flip(unfolded, 'unsure') }, el('ul', { className: 'unsure' }, ...[
       'Exactly how much is muscle and how much is fat. A waist is a sign, not a scan.', 'How much is skill. In the first months on a lift, a good part of the gain is learning the movement.', 'What you eat, how you sleep, an illness or a pregnancy.', 'What you want. If you are gaining or losing weight on purpose, read the answer with that in mind. This is not medical advice.'].map(t => el('li', { textContent: t })))));

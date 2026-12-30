@@ -13,7 +13,7 @@ const say = (l, b = []) => working(l, D, b, NOW);
 
 test('stronger: the waist tells muscle from fat', () => {
   const l = [up(1), up(2), flat(1)];
-  let v = say(l, body([78, 79], [84, 84.5])); assert.equal(v.answer, 'Yes'); assert.match(v.line, /2 of 3 lifts went up, and your waist stayed the same/); assert.match(v.todo, /^Nothing/);
+  let v = say(l, body([78, 79], [84, 84.5])); assert.equal(v.answer, 'Yes'); assert.match(v.line, /about 13% stronger, and your waist stayed the same/); assert.match(v.todo, /^Nothing/);
   v = say(l, body([78, 78], [88, 84])); assert.match(v.line, /got smaller/); assert.match(v.why, /body weight alone would not show/);
   v = say(l, body([78, 82], [84, 88])); assert.equal(v.answer, 'Yes, but'); assert.match(v.todo, /on purpose.*eat a little less/);
   v = say(l); assert.equal(v.answer, 'Yes'); assert.match(v.todo, /measure your waist/);
@@ -31,10 +31,10 @@ test('too little data, a break and tiredness come first', () => {
   assert.equal(say([up(1), up(2)]).answer, 'Too early to say'); assert.equal(working([], [], [], NOW).answer, 'Too early to say');
   const v = working([up(1), up(2), up(3)], [at(14), at(20)], [], NOW); assert.equal(v.answer, 'Welcome back'); assert.match(v.line, /14 days/);
   const worn = n => ({ ...flat(n), sessions: flat(n).sessions.map((s, i) => ({ ...s, sets: s.sets.map(x => ({ ...x, reps: i > 7 ? 6 : 8 })) })) });
-  assert.equal(tired(worn(1), NOW), true); assert.equal(tired(flat(1), NOW), false); assert.equal(say([worn(1), up(1), up(2)]).answer, 'Yes'); assert.match(say([worn(1), worn(2), up(1)]).todo, /easy week/);
+  assert.equal(tired(worn(1), NOW), true); assert.equal(tired(flat(1), NOW), false); assert.equal(say([worn(1), up(1), up(2)]).answer, 'Yes'); assert.notEqual(say([worn(1), worn(2), up(1), up(2), up(3), up(4)]).answer, 'You look tired'); assert.match(say([worn(1), worn(2), up(1)]).todo, /easy week/);
 });
 test('changes need enough data and enough time', () => {
-  assert.equal(change({ ...up(1), sessions: up(1).sessions.slice(-4) }, NOW), null); assert.equal(change(lift('Pull Up (Assisted)', [20, 8], [30, 8]), NOW), null); assert.equal(change(up(1), NOW).pct, 13);
+  assert.equal(change({ ...up(1), sessions: up(1).sessions.slice(-4) }, NOW), null); assert.equal(change(lift('Pull Up (Assisted)', [20, 8], [30, 8]), NOW), null); assert.equal(Math.round(change(up(1), NOW).pct), 13);
   assert.equal(waistChange([{ date: date(10), cm: 80 }, { date: date(1), cm: 90 }], NOW), null); assert.equal(weightChange([{ date: date(1), kg: 80 }], NOW), null); assert.equal(waistChange([{ date: date(300), cm: 80 }, { date: date(1), cm: 90 }], NOW), null);
   const daily = Array.from({ length: 57 }, (_, i) => ({ date: date(57 - i), kg: 80 + (i % 2 ? 1 : -1) })); assert.ok(Math.abs(weightChange(daily, NOW).kg) < 0.5, 'daily ups and downs do not count');
   assert.equal(weeksOn([at(30), at(23), at(20), at(17), at(12), at(8), at(2)]), 3);
@@ -43,7 +43,7 @@ test('typed numbers win, and units go both ways', () => {
   assert.deepEqual(mergeBody([{ date: '2027-01-02', kg: 80, cm: null }, { date: '2027-01-01', kg: 81, cm: 85 }], [{ date: '2027-01-02', kg: null, cm: 84 }]), [{ date: '2027-01-01', kg: 81, cm: 85 }, { date: '2027-01-02', kg: 80, cm: 84 }]);
   assert.deepEqual(mergeBody([{ date: 'x', kg: 1 }], []), []); for (const x of [30, 33.5, 41]) assert.equal(showWaist(readWaist(x, 'lbs'), 'lbs'), x); for (const x of [150, 172.4]) assert.equal(showWeight(readWeight(x, 'lbs'), 'lbs'), x);
 });
-test('the example answers Yes', () => { const w = sample(); const v = working(lifts(w, 'kg'), w.map(x => x.start), sampleBody()); assert.equal(v.answer, 'Yes'); assert.equal(v.up, 5); assert.equal(v.lifts.length, 6); assert.match(v.line, /waist stayed the same/); });
+test('the example answers Yes', () => { const w = sample(); const v = working(lifts(w, 'kg'), w.map(x => x.start), sampleBody()); assert.equal(v.answer, 'Yes'); assert.equal(v.up, 5); assert.equal(v.lifts.length, 6); assert.ok(v.power.pct > 8 && v.power.pct < 15); assert.match(v.line, /waist stayed the same/); });
 
 // --- back after a break ---
 const x3 = (kg, r) => [1, 2, 3].map(() => ({ weight: kg, reps: r, rpe: null }));
@@ -63,4 +63,9 @@ test('a long break does not hide your lifts', () => { const l = L([[127, 100], [
 test('a sudden jump that stays is another machine, not strength', () => {
   assert.equal(jumpAt([50, 50, 100, 100]), 2); assert.equal(jumpAt([100, 100, 60, 60, 60]), 2); assert.equal(jumpAt([80, 82, 60, 84, 86]), 0, 'one off day is no jump'); assert.equal(jumpAt([60, 66, 72, 78, 85, 92]), 0, 'steady progress is no jump');
   const l = lift('Leg Press', [50, 8], [120, 8]); assert.ok((change(l, NOW)?.pct ?? 0) < 5); assert.deepEqual(working([l, up(1), up(2), up(3)], D, [], NOW).jumped, ['Leg Press']);
+});
+test('a lifter who gains nothing is rarely told Yes, and real progress is found', async () => {
+  const { run } = await import('./sim.js');
+  for (const c of [{ t: 0 }, { t: 0, every: 3.5 }, { t: 0, own: 0.05 }]) assert.ok((run(c, 400).Yes || 0) <= 5, JSON.stringify(c));
+  assert.ok(run({ t: 4 }, 400).Yes >= 95); assert.ok((run({ t: -3 }, 400).Yes || 0) === 0);
 });
