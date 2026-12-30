@@ -21,11 +21,12 @@ try {
     await page.click('#demo'); await page.locator('.lift').first().waitFor();
     await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.locator('#why h1').waitFor(); assert.match(await page.locator('.hero .next').innerText(), /82\.5 kg/); await shot('3-why');
     assert.equal(await page.locator('.chart .dot').count(), 5); await page.locator('.chart g').first().click({ position: { x: 5, y: 60 } }); assert.match(await page.locator('.readout').innerText(), /75 kg × 8, 8, 8/);
+    assert.equal(await page.locator('#why table').isVisible(), false); await page.locator('#why .head', { hasText: 'The sets it used' }).click(); assert.ok(await page.locator('#why table').isVisible()); await page.locator('#why .head', { hasText: 'Your sets and reps' }).click(); await shot('3-why-open');
     await page.fill('[name=hi]', '3'); await page.click('text=Save'); assert.match(await page.locator('.error').innerText(), /lowest first/);
     await page.fill('[name=hi]', '10'); await page.fill('[name=step]', '1,25'); await page.click('text=Save'); assert.match(await page.locator('.hero .next').innerText(), /80 kg/); await page.click('text=Forget my choice'); assert.match(await page.locator('.hero .next').innerText(), /82\.5/);
     await page.goBack(); await page.locator('#list h1').waitFor(); assert.equal(await page.locator('.lift .idea').count(), 1);
-    await page.locator('.lift', { hasText: 'Lateral Raise' }).click(); await page.locator('.offer').waitFor(); assert.match(await page.locator('.offer .range').innerText(), /8–16/); await shot('6-offer'); await page.click('text=Use it');
-    assert.equal(await page.locator('.offer').count(), 0); assert.match(await page.locator('#why').innerText(), /8–16 reps, chosen by you/); await page.goBack();
+    await page.locator('.lift', { hasText: 'Lateral Raise' }).click(); await page.locator('.offer').waitFor(); assert.match(await page.locator('.offer .title').innerText(), /8–16/); await shot('6-offer'); await page.click('text=Use it');
+    assert.equal(await page.locator('.offer').count(), 0); assert.match(await page.locator('#fit').innerText(), /8–16 reps, chosen by you/); await page.goBack();
     const undoTrip = async (what, to) => {
       const push = page.locator('.routine', { hasText: 'Push' }), ohp = page.locator('#list .lift', { hasText: 'Overhead' }), send = push.locator('button.big').first();
       assert.match(await ohp.locator('.did').innerText(), /3 sets\s+10, 10, 10 reps/); assert.match(await ohp.locator('.next').innerText(), /3 sets\s+6–10 reps/); assert.match(await send.innerText(), /Send 2 to Hevy/); await ohp.locator('.foot input').uncheck(); assert.match(await send.innerText(), /Send 1 to Hevy/); await shot(what + '-list');
@@ -38,7 +39,7 @@ try {
     await page.check('[name=consent]'); await page.click('text=Connect Hevy'); await page.locator('.lift').first().waitFor();
     assert.match(await page.locator('.lift', { hasText: 'Bench Press' }).innerText(), /lbs/); await shot('4-connected');
     const before = structuredClone(app.hevy.st.routines[0]); await undoTrip('8-real', /176\.5 → 181\.5 lbs/); assert.ok(equal(app.hevy.st.routines[0], before), 'undo must give back the same routine');
-    await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.click('text=Save'); await page.reload(); await page.locator('#why h1').waitFor();
+    await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.locator('#why .head', { hasText: 'Your sets and reps' }).click(); await page.click('text=Save'); await page.reload(); await page.locator('#why h1').waitFor();
     assert.ok(await page.evaluate(() => localStorage.getItem('settings').includes('bench')));
     await page.click('#menu'); await page.locator('#welcome').waitFor(); assert.match(await page.locator('#notice').innerText(), /Disconnected/);
     assert.equal(await page.evaluate(() => localStorage.length), 0); await page.reload(); await page.locator('#welcome').waitFor();

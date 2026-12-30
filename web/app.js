@@ -115,6 +115,19 @@ function card(r, routine, row, onTick) {
   return el('div', { className: 'lift' }, b, foot);
 }
 
+/** A raised card. With `fold` its top opens and closes it: { on, toggle }. The line under the title says what is inside. */
+function panel({ id, title, when, extra, fold, cls = '' }, ...kids) {
+  const body = el('div', { id, className: 'body' }, ...kids), inner = [el('span', { className: 'title', textContent: title }), el('span', { className: 'when', textContent: when || '' })];
+  if (!fold) return el('section', { className: 'routine ' + cls }, el('h2', { className: 'head' }, ...inner), body);
+  const head = el('button', { type: 'button', className: 'head' }, ...inner, el('span', { className: 'turn', ariaHidden: 'true' }), extra);
+  const set = on => { head.setAttribute('aria-expanded', on); body.hidden = !on; };
+  head.setAttribute('aria-controls', id);
+  head.onclick = () => set(fold.toggle());
+  set(fold.on);
+  return el('section', { className: 'routine ' + cls }, el('h2', {}, head), body);
+}
+const flip = (set, id) => ({ on: set.has(id), toggle: () => { if (!set.delete(id)) set.add(id); return set.has(id); } });
+
 let opened = null;                                     // which routine cards are open; kept while the page is open
 /** One card per routine: tap its top to open or close it. Closed, it still says what is due. */
 function routineCard(id, rs, all) {
@@ -123,14 +136,9 @@ function routineCard(id, rs, all) {
   const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
   count();
   const sums = ['add', 'stay', 'lighter', 'unknown'].map(v => [v, rs.filter(r => r.verdict === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
-  const body = el('div', { id: 'routine-' + id }, ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)),
+  return panel({ id: 'routine-' + id, title: rs[0].workout, when: `Last done ${ago(rs[0].days)} · ${rs.length} ${rs.length === 1 ? 'lift' : 'lifts'}`, extra: el('span', { className: 'sum' }, ...sums), fold: flip(opened, id), cls: 'lifts' },
+    ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)),
     rows.length || sent ? el('div', { className: 'end' }, rows.length ? send : null, sent ? el('button', { type: 'button', className: 'big second', textContent: 'Sent · Undo', onclick: go }) : null) : null);
-  const head = el('button', { type: 'button', className: 'head' }, el('span', { className: 'title', textContent: rs[0].workout }), el('span', { className: 'when', textContent: `Last done ${ago(rs[0].days)} · ${rs.length} ${rs.length === 1 ? 'lift' : 'lifts'}` }), el('span', { className: 'turn', ariaHidden: 'true' }), el('span', { className: 'sum' }, ...sums));
-  const set = on => { head.setAttribute('aria-expanded', on); body.hidden = !on; };
-  head.setAttribute('aria-controls', body.id);
-  head.onclick = () => { if (!opened.delete(id)) opened.add(id); set(opened.has(id)); };
-  set(opened.has(id));
-  return el('section', { className: 'routine' }, el('h2', {}, head), body);
 }
 
 function renderList() {
@@ -149,7 +157,7 @@ function renderList() {
 const FROM = { you: x => `${x} reps, chosen by you.`, routine: x => `${x} reps, from your Hevy routine.`, sets: x => `${x} reps, a guess from your recent sets.` };
 function offer(lift, r, save, mine) {
   const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range, sets: setsInHevy(lift) });
-  return el('div', { className: 'card offer' }, el('p', { className: 'small', textContent: 'Proposed for you' }), el('p', { className: 'range', textContent: `${span(p.range)} reps` }),
+  return panel({ id: 'offer', title: `Try ${span(p.range)} reps`, when: 'Proposed for you', cls: 'offer' },
     el('p', { textContent: p.why }),
     el('p', { textContent: then.weight === r.weight ? `Your next weight stays ${fmt(r.weight)} ${r.unit}.` : `Your next weight would be ${fmt(then.weight)} ${r.unit} instead of ${fmt(r.weight)} ${r.unit}.` }),
     el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Use it', onclick: () => { save({ ...mine, range: p.range }); scrollTo(0, 0); } }),
@@ -250,6 +258,7 @@ async function failed(id, err, before) {
   renderSend(id, ['offline', 'server'].includes(code) ? text + ' If the weights did change in Hevy, Undo puts the old ones back.' : text);
 }
 
+let unfolded = new Set(['unsure']);                    // open cards on the Why page, the same for every lift
 function renderWhy(id) {
   const lift = data.lifts.find(l => l.id === id);
   if (!lift) { location.hash = ''; return; }
@@ -257,7 +266,7 @@ function renderWhy(id) {
   const save = v => { box.set('settings', id, v); renderWhy(id); };
   const input = (name, value) => el('input', { name, value: value ?? '', inputMode: 'decimal', autocomplete: 'off' });
   const lo = input('lo', r.range[0]), hi = input('hi', r.range[1]), step = input('step', fmt(r.step)), error = el('p', { className: 'error', role: 'alert' });
-  const form = el('form', { className: 'card', noValidate: true }, el('h2', { textContent: 'Make it fit you' }),
+  const form = el('form', { noValidate: true },
     el('div', { className: 'fields' }, el('label', {}, 'Lowest reps', lo), el('label', {}, 'Highest reps', hi), el('label', {}, `Weight step (${r.unit})`, step)),
     error, el('div', { className: 'row' }, el('button', { textContent: 'Save' }), el('button', { type: 'button', className: 'quiet', textContent: 'Forget my choice', hidden: !mine.range && !mine.step, onclick: () => save(null) })));
   form.onsubmit = e => {
@@ -268,20 +277,22 @@ function renderWhy(id) {
     save({ range: [a, b], ...(mine.step || c !== r.step ? { step: c } : {}) });
     scrollTo(0, 0);
   };
-  page.replaceChildren(
-    el('p', {}, el('a', { href: '#', textContent: '← All lifts' })),
-    el('h1', { textContent: r.title }), el('span', { className: 'chip ' + r.verdict, textContent: WORDS[r.verdict] }),
-    el('div', { className: 'hero' }, compare(r)),
-    el('h2', { textContent: 'Why' }), el('p', { textContent: r.reason }),
-    ...(r.verdict === 'unknown' ? [] : [el('h2', { textContent: 'Your sets and reps' }), el('p', { textContent: `${setsWord(r.sets)}, ${r.setsFrom === 'routine' ? 'from your Hevy routine' : 'as you usually do'}. The app does not change how many sets you do.` }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), offered(r) ? offer(lift, r, save, mine) : null].filter(Boolean)),
-    el('h2', { textContent: 'The rule' }), el('p', { textContent: r.rule }),
-    el('h2', { textContent: `Top weight per session (${r.unit})` }), ...chart(r),
-    el('h2', { textContent: 'The sets it used' }),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Date' }), el('th', { textContent: `${r.unit} × reps` }), el('th', { textContent: 'RPE' }))),
-      el('tbody', {}, ...r.last.map(s => el('tr', {}, el('td', { textContent: day(s.date) }), el('td', { textContent: s.sets.map(x => `${fmt(x.weight)} × ${x.reps}`).join(', ') }), el('td', { textContent: s.sets.some(x => x.rpe != null) ? s.sets.map(x => x.rpe ?? '–').join(', ') : '–' }))))),
-    el('p', { className: 'small', textContent: 'Warm-up and drop sets are left out.' }),
-    el('h2', { textContent: 'What your data can’t tell' }), el('ul', { className: 'unsure' }, ...r.unsure.map(t => el('li', { textContent: t }))),
-    ...(r.verdict === 'unknown' ? [] : [form]));
+  const known = r.verdict !== 'unknown', source = r.setsFrom === 'routine' ? 'from your Hevy routine' : 'as you usually do', n = r.last.length;
+  page.replaceChildren(...[
+    el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: r.title }),
+    el('section', { className: 'routine answer' }, el('span', { className: 'chip ' + r.verdict, textContent: WORDS[r.verdict] }), el('div', { className: 'hero' }, compare(r)),
+      el('h2', { textContent: 'Why' }), el('p', { textContent: r.reason }), el('h2', { textContent: 'The rule' }), el('p', { textContent: r.rule })),
+    known && offered(r) && offer(lift, r, save, mine),
+    known && panel({ id: 'fit', title: 'Your sets and reps', when: `${setsWord(r.sets)} · ${span(r.range)} reps · step ${fmt(r.step)} ${r.unit}`, fold: flip(unfolded, 'fit') },
+      el('p', { textContent: `${setsWord(r.sets)}, ${source}. The app does not change how many sets you do.` }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), form),
+    panel({ id: 'progress', title: 'Your progress', when: `Top weight per session (${r.unit})` }, ...chart(r)),
+    panel({ id: 'used', title: 'The sets it used', when: n === 1 ? 'Your last session' : `Your last ${n} sessions`, fold: flip(unfolded, 'used') },
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: 'Date' }), el('th', { textContent: `${r.unit} × reps` }), el('th', { textContent: 'RPE' }))),
+        el('tbody', {}, ...r.last.map(s => el('tr', {}, el('td', { textContent: day(s.date) }), el('td', { textContent: s.sets.map(x => `${fmt(x.weight)} × ${x.reps}`).join(', ') }), el('td', { textContent: s.sets.some(x => x.rpe != null) ? s.sets.map(x => x.rpe ?? '–').join(', ') : '–' }))))),
+      el('p', { className: 'small', textContent: 'Warm-up and drop sets are left out.' })),
+    panel({ id: 'unsure', title: 'What your data can’t tell', when: r.unsure.length === 1 ? '1 thing to keep in mind' : `${r.unsure.length} things to keep in mind`, fold: flip(unfolded, 'unsure') },
+      el('ul', { className: 'unsure' }, ...r.unsure.map(t => el('li', { textContent: t })))),
+  ].filter(Boolean));
   show('why');
 }
 
@@ -304,7 +315,7 @@ addEventListener('hashchange', e => {
 $('demo').onclick = () => { demo = true; box.clear(); unticked.clear(); notice(); const w = sample(); data = { unit: 'kg', send: true, lifts: lifts(w, 'kg'), count: w.length, routines: sampleRoutines() }; render(); scrollTo(0, 0); };
 function leave() {
   if (demo) box.clear();
-  data = null; demo = false; opened = null; unticked.clear();
+  data = null; demo = false; opened = null; unfolded = new Set(['unsure']); unticked.clear();
   history.replaceState(null, '', '/');
   for (const x of ['list', 'why', 'send']) $(x).replaceChildren();
   show('welcome');
