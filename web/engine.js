@@ -70,7 +70,6 @@ function lighter(w, step) {
   return Math.max(round(w + Math.min(-1, target) * step), 0) || w;
 }
 
-const list = sets => sets.map(s => s.reps).join(', ');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
@@ -107,11 +106,11 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
   if (reached && enough) {
     const rule = `When ${usual > 1 ? `all ${usual} sets at your top weight reach` : 'your set at your top weight reaches'} ${hi} reps, go up one step and start again from ${lo}.`;
     if (days >= LIMITS.breakDays) return done('stay', t.weight, [lo, hi], `You earned more weight, but that was ${days} days ago. Repeat ${w} ${u} first.`, rule + ` After ${LIMITS.breakDays} days or more without the lift, repeat the old weight first.`);
-    return done('add', up(t.weight, st, lift.seen), [lo, hi], `Every set at ${w} ${u} reached ${hi} reps (${list(t.sets)}).`, rule);
+    return done('add', up(t.weight, st, lift.seen), [lo, hi], `Every set at ${w} ${u} reached ${hi} reps.`, rule);
   }
   if (reached) return done('stay', t.weight, [lo, hi], `${hi} reps reached, but on ${plural(t.sets.length, 'set')} instead of ${sets ? `the ${usual} in your routine` : `your usual ${usual}`}.`, `More weight is due when all ${usual} sets reach ${hi} reps, not just some.`);
   const short = t.sets.filter(s => s.reps < hi).length;
-  return done('stay', t.weight, [lo, hi], `You did ${list(t.sets)}. ${short === t.sets.length ? 'Add a rep where you can' : `${plural(short, 'set')} still under ${hi}`}.`, `Stay at the same weight and add reps until every set reaches ${hi}. Then the weight goes up.`);
+  return done('stay', t.weight, [lo, hi], short === t.sets.length ? `No set reached ${hi} reps yet. Add a rep where you can.` : `${plural(short, 'set')} still under ${hi} reps.`, `Stay at the same weight and add reps until every set reaches ${hi}. Then the weight goes up.`);
 }
 
 function unsure(o, verdict, weight, t, sessions, guessedStep, step) {

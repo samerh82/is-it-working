@@ -12,7 +12,7 @@ try {
   for (const colorScheme of ['light', 'dark']) {
     const page = await (await browser.newContext({ viewport: { width: 384, height: 832 }, deviceScaleFactor: 2, colorScheme })).newPage(), bad = [];
     page.on('console', m => m.type() === 'error' && bad.push(m.text())); page.on('pageerror', e => bad.push(e.message)); page.on('dialog', d => d.accept());
-    const shot = async n => { assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), n + ' scrolls sideways'); assert.doesNotMatch(await page.innerText('body'), /undefined|NaN|null|\[object/, n); if (out) await page.screenshot({ path: `${out}/${n}-${colorScheme}.png`, fullPage: true }); };
+    const shot = async n => { assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), n + ' scrolls sideways'); assert.deepEqual(await page.locator('.side:visible').evaluateAll(a => a.filter(e => e.scrollWidth > e.clientWidth).map(e => e.innerText)), [], n + ': a number does not fit its box'); assert.doesNotMatch(await page.innerText('body'), /undefined|NaN|null|\[object/, n); if (out) await page.screenshot({ path: `${out}/${n}-${colorScheme}.png`, fullPage: true }); };
     await page.goto(app.url); await page.locator('#welcome').waitFor(); await shot('1-welcome');
     await page.click('#demo'); await page.locator('.lift').first().waitFor(); await shot('2-list');
     await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.locator('#why h1').waitFor(); assert.match(await page.locator('.hero .next').innerText(), /82\.5 kg/); await shot('3-why');

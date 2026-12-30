@@ -87,11 +87,11 @@ const offered = r => r.verdict !== 'unknown' && r.rangeFrom !== 'you' && r.propo
 const setsWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
 function compare(r) {
   const did = r.history.at(-1), all = r.last[0].sets.length, rest = all - did.reps.length;
-  const side = (cls, label, weight, sets, reps) => el('span', { className: 'side ' + cls }, el('span', { className: 'label', textContent: label }), el('span', { className: 'num', textContent: weight }), el('span', { className: 'reps', textContent: sets }), el('span', { className: 'reps', textContent: reps }));
+  const side = (cls, label, weight, sets, reps) => el('span', { className: 'side ' + cls }, el('span', { className: 'label', textContent: label }), el('span', { className: 'num' }, weight == null ? '–' : fmt(weight), weight == null ? null : el('small', { textContent: ' ' + r.unit })), el('span', { className: 'reps', textContent: sets }), el('span', { className: 'reps', textContent: reps }));
   return el('span', { className: 'compare' },
-    side('did', 'Last time', `${fmt(did.weight)} ${r.unit}`, setsWord(did.reps.length) + (rest ? ` + ${rest} lighter` : ''), `${did.reps.join(', ')} reps`),
+    side('did', 'Last time', did.weight, setsWord(did.reps.length) + (rest ? ` + ${rest} lighter` : ''), `${did.reps.join(', ')} reps`),
     el('span', { className: 'arrow', textContent: '→', ariaHidden: 'true' }),
-    side('next ' + r.verdict, 'Next time', r.weight == null ? '–' : `${fmt(r.weight)} ${r.unit}`, r.reps ? setsWord(r.sets) : 'not enough data', r.reps ? `${span(r.reps)} reps` : ''));
+    side('next ' + r.verdict, 'Next time', r.weight, r.reps ? setsWord(r.sets) : 'not enough data', r.reps ? `${span(r.reps)} reps` : ''));
 }
 
 // Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
@@ -195,9 +195,9 @@ function renderSend(id, message) {
   ticks.forEach((t, i) => { t.onchange = () => { const k = tickKey(id, rows[i].id); if (t.checked) unticked.delete(k); else unticked.add(k); count(); }; });
   count();
   const did = r => data.lifts.find(l => l.id === r.id).sessions.at(-1), said = x => { const w = Math.max(...x.sets.map(s => s.weight)); return `Last time: ${fmt(w)} ${u} × ${x.sets.filter(s => s.weight === w).map(s => s.reps).join(', ')}`; };
-  const form = el('form', {}, el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }), ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
+  const form = el('form', {}, el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }), el('div', { className: 'picks' }, ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
     el('span', {}, r.title, el('small', { textContent: said(did(r)) + (r.lighterStay ? ' · your lighter sets stay as they are' : '') })),
-    el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` }))),
+    el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` })))),
   el('p', { className: 'small', textContent: 'Only these weights change, on your working sets. Warm-ups, reps, rest times and notes stay the same. Your old weights are kept in this browser, so you can undo.' }), go);
   form.onsubmit = async e => {
     e.preventDefault();
