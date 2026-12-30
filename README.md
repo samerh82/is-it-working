@@ -1,10 +1,10 @@
-# Is It Working?
+# Is My Workout Working?
 
 **Try it:** https://app.isitworking.workers.dev
 
-An independent companion app for [Hevy](https://www.hevyapp.com). It answers two questions from what you already log: **is my training working, and what do I lift next?** Not made or endorsed by Hevy.
+An independent companion app for [Hevy](https://www.hevyapp.com). It answers two questions from what you already log: **is my workout working, and what do I lift next?** Not made or endorsed by Hevy.
 
-## Is it working?
+## Is my workout working?
 
 Your body weight alone can't tell muscle from fat. Your lifts, your body weight and **your waist** together can say a lot more. The app puts the three side by side and gives one plain answer and **one thing to change**:
 

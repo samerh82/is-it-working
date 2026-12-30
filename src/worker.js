@@ -129,9 +129,9 @@ async function changeWeights(env, s, id, d, { changes, add }) {
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 function privacy(env, theme) {
   const name = esc(env.CONTACT_NAME || 'not set'), mail = esc(env.CONTACT_EMAIL || 'not set');
-  return `<!doctype html><html lang="en"${/^(light|dark)$/.test(theme) ? ` data-theme="${theme}"` : ''}><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy · Is It Working?</title>
-<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><main class="text"><p><a href="/">← Is It Working?</a></p><h1>Privacy</h1>
-<p>Is It Working? is an independent companion app. Hevy does not make, run or endorse it.</p>
+  return `<!doctype html><html lang="en"${/^(light|dark)$/.test(theme) ? ` data-theme="${theme}"` : ''}><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy · Is My Workout Working?</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><main class="text"><p><a href="/">← Is My Workout Working?</a></p><h1>Privacy</h1>
+<p>Is My Workout Working? is an independent companion app. Hevy does not make, run or endorse it.</p>
 <h2>Who is responsible</h2><p>${name}, <a href="mailto:${mail}">${mail}</a>. Write to this address for any question or request about your data.</p>
 <h2>What it reads, and why</h2><p>With your permission it reads five things from Hevy, only to tell you whether your training works and what to lift next:</p>
 <ul><li>your 80 most recent workouts: workout names, dates, exercises, weights, reps and RPE;</li><li>your routines: their names, exercises, weights and rep ranges;</li><li>the exercise list: which muscles each exercise trains;</li><li>your body measurements: the date, body weight and waist, and nothing else;</li><li>your profile, from which it uses only your weight unit (kg or lbs).</li></ul>
