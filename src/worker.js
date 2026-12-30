@@ -121,9 +121,9 @@ async function changeWeights(env, s, id, d, changes) {
 }
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-function privacy(env) {
+function privacy(env, theme) {
   const name = esc(env.CONTACT_NAME || 'not set'), mail = esc(env.CONTACT_EMAIL || 'not set');
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy · Add Weight or Stay</title>
+  return `<!doctype html><html lang="en"${/^(light|dark)$/.test(theme) ? ` data-theme="${theme}"` : ''}><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Privacy · Add Weight or Stay</title>
 <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><main class="text"><p><a href="/">← Add Weight or Stay</a></p><h1>Privacy</h1>
 <p>Add Weight or Stay is an independent companion app. Hevy does not make, run or endorse it.</p>
 <h2>Who is responsible</h2><p>${name}, <a href="mailto:${mail}">${mail}</a>. Write to this address for any question or request about your data.</p>
@@ -134,7 +134,8 @@ function privacy(env) {
 <h2>Legal basis</h2><p>Your explicit consent, which you give before connecting. Training data can say something about your health, so the app asks for it separately. You can withdraw it at any time by disconnecting.</p>
 <h2>Where it is kept</h2><ul><li><b>Workouts:</b> not stored. They pass through the server to your browser and are gone when you close the page.</li>
 <li><b>Your Hevy connection:</b> in one encrypted cookie in your browser. It ends after ${DAYS} days without a visit.</li>
-<li><b>Your settings, and the old weights for Undo:</b> in your browser only.</li></ul>
+<li><b>Your settings, and the old weights for Undo:</b> in your browser only.</li>
+<li><b>Light or dark:</b> if you press that button, your choice is kept in a small cookie for a year.</li></ul>
 <p>There is no database, no tracking, no advertising and no AI. Nothing is sold, shared, or combined with other people's data.</p>
 <h2>Who else is involved</h2><p>Cloudflare runs the server and handles each request, including your IP address, on servers that may be outside your country. Hevy holds your account.</p>
 <h2>Disconnect and delete</h2><p>Press Disconnect in the app: the cookie, your settings and the old weights for Undo are deleted at once. To also end the permission at Hevy, open your Hevy profile settings, then “Apps and AI plugins”.</p>
@@ -221,7 +222,7 @@ async function route(req, env) {
     if (!s) return GONE();
     return s.e < Date.now() ? LATE() : changeWeights(env, s, id, d, changes);
   }
-  if (at === 'GET /privacy') return reply(privacy(env), 200, [], { 'content-type': 'text/html; charset=utf-8' });
+  if (at === 'GET /privacy') return reply(privacy(env, readCookie(req, 'theme')), 200, [], { 'content-type': 'text/html; charset=utf-8' });
   return env.ASSETS.fetch(req);
 }
 

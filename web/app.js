@@ -4,6 +4,7 @@ import { routineRange, routineSets, preview, apply, reverse, joinUndo } from './
 
 const $ = id => document.getElementById(id);
 const WORDS = { add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion' };
+const SHORT = { add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data' };
 const PROBLEMS = {
   consent: 'Please tick the box before connecting.', declined: 'You chose not to connect. Nothing was read.',
   login: 'Connecting did not work. Please try again.', reconnect: 'Your Hevy connection has ended. Please connect again.',
@@ -35,7 +36,7 @@ function el(tag, props = {}, ...kids) {                // text only, never HTML:
   e.append(...kids.filter(k => k != null));
   return e;
 }
-function show(id) { for (const x of ['welcome', 'list', 'why', 'send', 'loading']) $(x).hidden = x !== id; $('menu').hidden = !data; $('menu').textContent = demo ? 'Close example' : 'Disconnect'; }
+function show(id) { for (const x of ['welcome', 'list', 'why', 'send', 'loading']) $(x).hidden = x !== id; $('menu').hidden = !data || demo; $('example').hidden = !data || !demo; }
 function notice(text) { $('notice').textContent = text || ''; $('notice').hidden = !text; }
 const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const ago = n => n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
@@ -114,23 +115,32 @@ function card(r, routine, row, onTick) {
   return el('div', { className: 'lift' }, b, foot);
 }
 
+let opened = null;                                     // which routine cards are open; kept while the page is open
+/** One card per routine: tap its top to open or close it. Closed, it still says what is due. */
+function routineCard(id, rs, all) {
+  const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id), rows = routine ? preview(routine, all, data.unit) : [];
+  const go = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: go });
+  const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
+  count();
+  const sums = ['add', 'stay', 'lighter', 'unknown'].map(v => [v, rs.filter(r => r.verdict === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
+  const body = el('div', { id: 'routine-' + id }, ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)),
+    rows.length || sent ? el('div', { className: 'end' }, rows.length ? send : null, sent ? el('button', { type: 'button', className: 'big second', textContent: 'Sent · Undo', onclick: go }) : null) : null);
+  const head = el('button', { type: 'button', className: 'head' }, el('span', { className: 'title', textContent: rs[0].workout }), el('span', { className: 'when', textContent: `Last done ${ago(rs[0].days)} · ${rs.length} ${rs.length === 1 ? 'lift' : 'lifts'}` }), el('span', { className: 'turn', ariaHidden: 'true' }), el('span', { className: 'sum' }, ...sums));
+  const set = on => { head.setAttribute('aria-expanded', on); body.hidden = !on; };
+  head.setAttribute('aria-controls', body.id);
+  head.onclick = () => { if (!opened.delete(id)) opened.add(id); set(opened.has(id)); };
+  set(opened.has(id));
+  return el('section', { className: 'routine' }, el('h2', {}, head), body);
+}
+
 function renderList() {
   const page = $('list'), all = results(), fresh = all.filter(r => !r.old), old = all.filter(r => r.old), groups = new Map();
   for (const r of fresh.sort((a, b) => a.days - b.days)) { const k = r.routine || r.workout; groups.set(k, [...(groups.get(k) || []), r]); }
   page.replaceChildren(el('h1', { textContent: 'Your next weights' }));
-  if (demo) page.append(el('p', { className: 'lead', textContent: 'This is an example with made-up workouts.' }));
   if (!all.length) page.append(el('p', { className: 'lead', textContent: data.count ? 'No lifts with weights in your last 50 workouts.' : 'There are no workouts in your Hevy account yet. Log two, then come back.' }));
   else if (!fresh.length) page.append(el('p', { className: 'lead', textContent: 'No lifts in the last 60 days.' }));
-  for (const [id, rs] of groups) {
-    const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id);
-    const rows = routine ? preview(routine, all, data.unit) : [];
-    const open = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: open });
-    const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Send ${n} to Hevy…` : 'Nothing ticked'; };
-    count();
-    page.append(el('div', { className: 'group' }, el('h2', { textContent: `${rs[0].workout} · ${ago(rs[0].days)}` }),
-      sent ? el('button', { type: 'button', textContent: 'Sent · Undo', onclick: open }) : null), ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)));
-    if (rows.length) page.append(send);
-  }
+  if (!opened && groups.size) opened = new Set([groups.keys().next().value]);          // the routine you did last starts open
+  for (const [id, rs] of groups) page.append(routineCard(id, rs, all));
   if (old.length) page.append(el('details', {}, el('summary', { textContent: `Not trained in 60 days (${old.length})` }), ...old.map(r => card(r))));
   if (all.length) page.append(el('p', { className: 'small', textContent: `From your last ${data.count} workouts. Bodyweight, timed and cardio exercises are not covered.` }));
   show('list');
@@ -292,21 +302,39 @@ addEventListener('hashchange', e => {
 });
 
 $('demo').onclick = () => { demo = true; box.clear(); unticked.clear(); notice(); const w = sample(); data = { unit: 'kg', send: true, lifts: lifts(w, 'kg'), count: w.length, routines: sampleRoutines() }; render(); scrollTo(0, 0); };
-$('menu').onclick = async () => {
-  if (busy) return;
-  if (!demo) {
-    if (!confirm('Disconnect and delete your settings from this browser?' + (Object.keys(box.all('undo')).length ? ' You will no longer be able to undo weights you sent to Hevy.' : ''))) return;
-    busy = true;
-    try { await call('/api/disconnect', 'POST'); } catch (e) { return notice(PROBLEMS[e.message] || PROBLEMS.server); } finally { busy = false; }
-    box.clear();
-    notice('Disconnected. To end the permission at Hevy too, open your Hevy profile settings, then “Apps and AI plugins”.');
-  }
+function leave() {
   if (demo) box.clear();
-  data = null; demo = false; unticked.clear();
+  data = null; demo = false; opened = null; unticked.clear();
   history.replaceState(null, '', '/');
   for (const x of ['list', 'why', 'send']) $(x).replaceChildren();
   show('welcome');
+  scrollTo(0, 0);
+}
+$('exit').onclick = leave;
+$('menu').onclick = async () => {
+  if (busy) return;
+  if (!confirm('Disconnect and delete your settings from this browser?' + (Object.keys(box.all('undo')).length ? ' You will no longer be able to undo weights you sent to Hevy.' : ''))) return;
+  busy = true;
+  try { await call('/api/disconnect', 'POST'); } catch (e) { return notice(PROBLEMS[e.message] || PROBLEMS.server); } finally { busy = false; }
+  box.clear();
+  leave();
+  notice('Disconnected. To end the permission at Hevy too, open your Hevy profile settings, then “Apps and AI plugins”.');
 };
+
+// Light or dark: the phone decides until you press the button. Kept in a small cookie, so the privacy page follows too.
+const root = document.documentElement, phone = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => root.dataset.theme ? root.dataset.theme === 'dark' : phone.matches;
+function paint() {
+  const d = isDark(), b = $('theme');
+  b.classList.toggle('dark', d);
+  b.setAttribute('aria-label', d ? 'Switch to light' : 'Switch to dark');
+  document.querySelector('meta[name=theme-color]').content = d ? '#1d222a' : '#e4e8ee';
+}
+const chosen = document.cookie.match(/(?:^|; )theme=(light|dark)(?:;|$)/);
+if (chosen) root.dataset.theme = chosen[1];
+$('theme').onclick = () => { root.dataset.theme = isDark() ? 'light' : 'dark'; document.cookie = `theme=${root.dataset.theme}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`; paint(); };
+phone.addEventListener('change', paint);
+paint();
 
 const problem = new URLSearchParams(location.search).get('problem');
 if (problem) { history.replaceState(null, '', '/'); notice(PROBLEMS[problem] || ''); }

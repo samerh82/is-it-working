@@ -6,11 +6,13 @@
 <title>Add Weight or Stay</title>
 <meta name="description" content="Your next weight for every lift in Hevy, and why.">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#e4e8ee">
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header><a href="#" class="brand"><img src="/icon.svg" alt="" width="28" height="28">Add Weight or Stay</a><button id="menu" type="button" class="quiet" hidden>Disconnect</button></header>
+<header><a href="#" class="brand"><img src="/icon.svg" alt="" width="34" height="34">Add Weight or Stay</a><button id="theme" type="button"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/><g class="sun"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800"/></g></svg></button></header>
+<p id="example" hidden>Example with made-up workouts <button id="exit" type="button" class="quiet">Close</button></p>
 <p id="notice" role="status" hidden></p>
 
 <main id="welcome" hidden>
@@ -31,6 +33,7 @@
 <main id="send" hidden></main>
 <p id="loading" class="lead" hidden>Reading your workouts…</p>
 
+<button id="menu" type="button" hidden>Disconnect from Hevy</button>
 <footer>An independent companion app for Hevy. Not made or endorsed by Hevy. Suggestions are general, not medical advice. <a href="/privacy">Privacy</a></footer>
 <script type="module" src="/app.js"></script>
 </body>
