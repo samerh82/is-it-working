@@ -49,6 +49,10 @@ try {
     const before = structuredClone(app.hevy.st.routines[0]); await undoTrip('8-real', /176\.5 → 182 lbs/); assert.ok(equal(app.hevy.st.routines[0], before), 'undo must give back the same routine');
     await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.locator('#why .head', { hasText: 'Your sets and reps' }).click(); await page.click('text=Save'); await page.reload(); await page.locator('#why h1').waitFor();
     assert.ok(await page.evaluate(() => localStorage.getItem('settings').includes('bench')));
+    // a page left open: nothing after 10 minutes, loaded again after 31, still on the same lift
+    const back = min => page.evaluate(m => { window.old = true; const real = Date.now; Date.now = () => real() + m * 60e3; document.dispatchEvent(new Event('visibilitychange')); Date.now = real; }, min);
+    await back(10); await page.waitForTimeout(400); assert.equal(await page.evaluate(() => window.old), true);
+    await back(31); await page.waitForFunction(() => !window.old); await page.locator('#why h1').waitFor();
     await page.click('#menu'); await page.locator('#welcome').waitFor(); assert.match(await page.locator('#notice').innerText(), /Disconnected/);
     assert.equal(await page.evaluate(() => localStorage.length), 0); await page.reload(); await page.locator('#welcome').waitFor();
     await page.goto(app.url + '/privacy'); await shot('5-privacy');

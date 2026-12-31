@@ -466,3 +466,9 @@ paint();
 const problem = new URLSearchParams(location.search).get('problem');
 if (problem) { history.replaceState(null, '', '/'); notice(PROBLEMS[problem] || ''); }
 load();
+
+// A page left open keeps old workouts and old rules. Coming back to it after half an hour loads it again, on the same page.
+const loadedAt = Date.now();
+function wake() { if (document.visibilityState === 'visible' && navigator.onLine && !demo && !busy && Date.now() - loadedAt > 30 * 60e3) location.reload(); }
+document.addEventListener('visibilitychange', wake);
+addEventListener('pageshow', e => { if (e.persisted) wake(); });
