@@ -122,7 +122,6 @@ function compare(r) {
 // Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
 const unticked = new Set(), tickKey = (routine, id) => routine + ' ' + id;
 
-const justSaved = new Set();                            // targets chosen in the list since the page was opened
 function card(r, routine, row, onTick) {
   const b = el('button', { type: 'button', className: 'open' },
     el('span', { className: 'name', textContent: r.title }),
@@ -131,15 +130,18 @@ function card(r, routine, row, onTick) {
     el('span', { className: 'reason' }, r.reason + ' ', el('span', { className: 'why', textContent: 'Why?' })),
     offered(r) ? el('span', { className: 'idea', textContent: `Our idea: ${span(r.proposal.range)} reps instead of ${span(r.range)}, as the next weight is a big step.` }) : null);
   b.onclick = () => { location.hash = 'lift/' + encodeURIComponent(r.id); };
+  const mine = box.get('settings', r.id), redraw = () => inPlace('lift-' + r.id, renderList, 'lift-' + r.id);
+  // A target you chose can be forgotten right here; the app then asks again, or goes back to your routine.
+  const chosen = mine?.kept && mine.range ? el('div', { className: 'chosen' }, el('span', { role: 'status', textContent: `✓ Your target: ${span(mine.range)} reps` }),
+    el('button', { type: 'button', className: 'quiet', textContent: 'Forget', ariaLabel: `Forget my target for ${r.title}`, onclick: () => { box.set('settings', r.id, mine.step ? { step: mine.step } : null); redraw(); } })) : null;
   let foot = null;
-  if (r.ask) foot = el('div', { className: 'choose' }, targetButtons(r, () => { justSaved.add(r.id); inPlace('lift-' + r.id, renderList, 'lift-' + r.id); }));
-  else if (justSaved.has(r.id)) foot = el('p', { className: 'foot saved', role: 'status', textContent: `✓ Saved. Your target is ${span(r.range)} reps.` });
+  if (r.ask) foot = el('div', { className: 'choose' }, targetButtons(r, redraw));
   else if (row) {
     const k = tickKey(routine.id, r.id), tick = el('input', { type: 'checkbox', checked: !unticked.has(k) });
     tick.onchange = () => { if (tick.checked) unticked.delete(k); else unticked.add(k); onTick(); };
     foot = el('label', { className: 'foot' }, tick, el('span', {}, 'Update my Hevy routine', el('b', { textContent: `${row.from == null ? '' : fmt(row.from) + ' → '}${fmt(r.weight)} ${r.unit}` })));
   } else if (routine && !r.ready && r.weight != null && routine.exercises.some(x => x.exercise_template_id === r.id)) foot = el('p', { className: 'foot', textContent: `✓ Your Hevy routine already has ${fmt(r.weight)} ${r.unit}` });
-  return el('div', { className: 'lift', id: 'lift-' + r.id }, b, foot);
+  return el('div', { className: 'lift', id: 'lift-' + r.id }, b, chosen, foot);
 }
 
 /** A raised card. With `fold` its top opens and closes it: { on, toggle }. The line under the title says what is inside. */
