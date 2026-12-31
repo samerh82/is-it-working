@@ -67,6 +67,11 @@ export function propose([lo, hi], weight, step) {
   return { range: [lo, top], why: `The next weight is ${Math.round(jump * 100)}% heavier here. That usually costs about ${lost} reps, so with ${span([lo, hi])} you would drop under ${lo}. Build up to ${top} reps first, and you stay in your range after adding weight.` };
 }
 
+/** Your target and your real reps are far apart: 3 reps or more, and at least a quarter, under the lowest. */
+const farUnder = (session, lo) => { const n = session.sets[0].reps; return lo - n >= 3 && n <= lo * 0.75; };
+/** The usual range around the reps you really do, with room to add some. */
+export const fitRange = reps => RANGES.find(x => x[0] <= reps && x[1] >= reps + 2) || RANGES.find(x => reps <= x[1]) || RANGES.at(-1);
+
 const up = (w, step, seen) => seen.find(x => x > w && x <= w + step) ?? round(w + step);
 function lighter(w, step) {
   const target = Math.floor((w * (1 - LIMITS.dropBy) - w) / step + 1e-9);     // whole steps down from w, at least one
@@ -98,7 +103,7 @@ function wayBack(lift, gone, st, usual, lo) {
 }
 
 /** One lift -> { verdict: add | stay | lighter | unknown, weight, reps, reason, rule, unsure[] }. */
-export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, gone = null, newest = null, planned = null, now = Date.now() } = {}) {
+export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step, gone = null, newest = null, planned = null, kept = false, now = Date.now() } = {}) {
   const sessions = lift.sessions.slice(-LIMITS.sessions), last = sessions.at(-1), prev = sessions.at(-2);
   const t = top(last), u = unit;
   const guessedStep = guessStep(lift.sessions);
@@ -127,6 +132,12 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
   if (missed(t)) {
     const rule = `The first set at your top weight was under ${lo} reps. Once can be a bad day. Twice in a row at the same weight means it is too heavy for now.`;
     if (gap >= LIMITS.breakDays) return done('stay', t.weight, [lo, hi], `Low reps are normal after ${gap} days off. Same weight again.`, rule);
+    // Twice far under a target you set: the target may be wrong, not the weight. Ask, until you say you want to keep it.
+    if (range && !kept && farUnder(t, lo) && farUnder(p, lo)) {
+      const fit = fitRange(t.sets[0].reps);
+      out.ask = { range: fit };
+      return done('stay', t.weight, fit, `Your target is ${span([lo, hi])} reps, but you do ${t.sets[0].reps}. Is the target right?`, `Twice in a row your first set was far under ${lo} reps. Either the target does not fit you, or the weight is too heavy for it. Only you know which.`);
+    }
     if (missed(p) && p.weight === t.weight) {
       const x = lighter(t.weight, st);
       // A guessed range is no target you missed, unless you did reach it before at this weight.

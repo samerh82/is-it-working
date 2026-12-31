@@ -29,7 +29,7 @@ export function preview(routine, results, unit) {
   const by = new Map(results.map(r => [r.id, r])), count = {}, rows = [];
   for (const x of routine.exercises) {
     const id = x.exercise_template_id, nth = count[id] = (count[id] ?? -1) + 1, r = by.get(id);
-    if (!r || r.weight == null || r.old) continue;
+    if (!r || r.weight == null || r.old || r.ask) continue;
     const work = x.sets.map((s, set) => ({ s, set })).filter(o => WORK(o.s));
     const top = Math.max(0, ...work.map(o => o.s.weight_kg || 0));
     const hit = work.filter(o => !o.s.weight_kg || same(o.s.weight_kg, top));

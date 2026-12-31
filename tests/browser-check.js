@@ -49,6 +49,13 @@ try {
     const before = structuredClone(app.hevy.st.routines[0]); await undoTrip('8-real', /176\.5 → 182 lbs/); assert.ok(equal(app.hevy.st.routines[0], before), 'undo must give back the same routine');
     await page.locator('.lift', { hasText: 'Bench Press' }).click(); await page.locator('#why .head', { hasText: 'Your sets and reps' }).click(); await page.click('text=Save'); await page.reload(); await page.locator('#why h1').waitFor();
     assert.ok(await page.evaluate(() => localStorage.getItem('settings').includes('bench')));
+    // a target far above what you do: the app asks, and one tap settles it
+    const pd = app.hevy.st.routines.flatMap(r => r.exercises).find(x => x.title === 'Lat Pulldown (Cable)'), kept = structuredClone(pd.sets); pd.sets.forEach(x => { if (x.type === 'normal') x.rep_range = { start: 15, end: 30 }; });
+    await page.goto(app.url); await page.reload(); await page.locator('.routine.lifts', { hasText: 'Pull' }).locator('.head').click(); const lat = page.locator('.lift', { hasText: 'Lat Pulldown' });
+    assert.match(await lat.innerText(), /Check your target[\s\S]*target is 15–30 reps, but you do 10/); assert.equal(await lat.locator('.foot input').count(), 0); await lat.scrollIntoViewIfNeeded(); assert.ok((await lat.locator('.chip').boundingBox()).height < 32, 'the label must stay one line'); await shot('10-ask-list'); await lat.locator('button').first().click(); await page.locator('#ask').waitFor(); await shot('10-ask');
+    await page.click('text=Keep 15–30'); assert.equal(await page.locator('#ask').count(), 0); assert.match(await page.locator('.answer').innerText(), /15–30 reps/);
+    await page.locator('#why .head', { hasText: 'Your sets and reps' }).click(); await page.click('text=Forget my choice'); await page.locator('#ask').waitFor(); await page.click('text=Use 8–12'); assert.equal(await page.locator('#ask').count(), 0); assert.match(await page.locator('.answer').innerText(), /8–12 reps/); pd.sets = kept;
+    await page.click('#why a'); await page.locator('#list h1').waitFor(); await page.locator('.lift', { hasText: 'Bench Press' }).locator('button').first().click(); await page.locator('#why h1').waitFor();
     // a page left open: nothing after 10 minutes, loaded again after 31, still on the same lift
     const back = min => page.evaluate(m => { window.old = true; const real = Date.now; Date.now = () => real() + m * 60e3; document.dispatchEvent(new Event('visibilitychange')); Date.now = real; }, min);
     await back(10); await page.waitForTimeout(400); assert.equal(await page.evaluate(() => window.old), true);

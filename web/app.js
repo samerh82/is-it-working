@@ -4,8 +4,8 @@ import { sample, sampleRoutines, sampleBody, sampleMuscles, sampleStuck, stuckRo
 import { routineRange, routineSets, routineTop, preview, apply, reverse, joinUndo, warmups } from './routine.js';
 
 const $ = id => document.getElementById(id);
-const WORDS = { ready: 'In your routine', add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
-const SHORT = { ready: 'in your routine', add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data', back: 'ease back in' };
+const WORDS = { target: 'Check your target', ready: 'In your routine', add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
+const SHORT = { target: 'target to check', ready: 'in your routine', add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data', back: 'ease back in' };
 const PROBLEMS = {
   consent: 'Please tick the box before connecting.', soon: 'Connecting to Hevy is not open yet. Until then, tap “See an example first”.', declined: 'You chose not to connect. Nothing was read.',
   login: 'Connecting did not work. Please try again.', reconnect: 'Your Hevy connection has ended. Please connect again.',
@@ -45,7 +45,7 @@ function judge(l) {                                     // your own range first,
   const mine = box.get('settings', l.id) || {}, set = mine.range ? null : rangeInHevy(l);
   return { ...decide(l, { unit: data.unit, ...(set && { range: set, rangeFrom: 'routine' }), sets: setsInHevy(l), planned: routineTop(data.routines.find(r => r.id === l.routine), l.id, data.unit), gone: data.gone, newest: data.newest, ...mine }), routine: l.routine };
 }
-const chipOf = r => r.ready ? 'ready' : r.verdict;
+const chipOf = r => r.ask ? 'target' : r.ready ? 'ready' : r.verdict;
 const setsInHevy = l => routineSets(data.routines.find(r => r.id === l.routine), l.id) || undefined;
 function rangeInHevy(l) {
   for (const r of [...data.routines].sort((a, b) => (b.id === l.routine) - (a.id === l.routine))) { const x = routineRange(r, l.id); if (x) return x; }
@@ -106,7 +106,7 @@ async function load() {
 }
 
 // A proposal is shown until the user picks a range here, and only when there is a reason for one.
-const offered = r => !['unknown', 'back'].includes(r.verdict) && r.rangeFrom !== 'you' && r.proposal != null;
+const offered = r => !r.ask && !['unknown', 'back'].includes(r.verdict) && r.rangeFrom !== 'you' && r.proposal != null;
 
 /** What you did, next to what comes next. */
 const setsWord = n => `${n} ${n === 1 ? 'set' : 'sets'}`;
@@ -160,7 +160,7 @@ function routineCard(id, rs, all) {
   const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Update ${n} ${n === 1 ? 'weight' : 'weights'} in Hevy…` : 'Nothing ticked'; };
   const warm = routine && !rows.length ? warmups(routine, all, data.unit).length : 0;
   count();
-  const sums = ['add', 'ready', 'stay', 'lighter', 'back', 'unknown'].map(v => [v, rs.filter(r => chipOf(r) === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
+  const sums = ['target', 'add', 'ready', 'stay', 'lighter', 'back', 'unknown'].map(v => [v, rs.filter(r => chipOf(r) === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
   return panel({ id: 'routine-' + id, title: rs[0].workout, when: `Last done ${ago(rs[0].days)} · ${rs.length} ${rs.length === 1 ? 'lift' : 'lifts'}`, extra: el('span', { className: 'sum' }, ...sums), fold: flip(opened, id), cls: 'lifts' },
     ...rs.map(r => card(r, routine, rows.find(x => x.id === r.id), count)),
     rows.length || sent || warm ? el('div', { className: 'end' }, rows.length ? send : warm ? el('button', { type: 'button', className: 'big second', textContent: 'Add warm-up sets…', onclick: go }) : null, sent ? el('button', { type: 'button', className: 'big second', textContent: 'Sent · Undo', onclick: go }) : null) : null);
@@ -261,6 +261,13 @@ function renderList() {
 }
 
 const FROM = { you: x => `${x} reps, chosen by you.`, routine: x => `${x} reps, from your Hevy routine.`, sets: x => `${x} reps, a guess from your recent sets.` };
+function askTarget(lift, r, save, mine) {
+  const { range } = r.ask, keep = decide(lift, { unit: data.unit, ...mine, range: r.range, kept: true, sets: setsInHevy(lift), gone: data.gone, newest: data.newest }), pick = x => () => { save({ ...mine, range: x, kept: true }); scrollTo(0, 0); };
+  return panel({ id: 'ask', title: 'Which reps do you want?', when: 'Only changes this app, not Hevy', cls: 'offer' },
+    el('p', { textContent: `${span(range)} reps: fits what you do now. Stay at ${fmt(r.weight)} ${r.unit}.` }),
+    el('p', { textContent: `${span(r.range)} reps: ${keep.weight < r.weight ? `the weight is too heavy for that. Go down to ${fmt(keep.weight)} ${r.unit}.` : 'keep the weight and add reps.'}` }),
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: `Use ${span(range)}`, onclick: pick(range) }), el('button', { type: 'button', className: 'quiet', textContent: `Keep ${span(r.range)}`, onclick: pick(r.range) })));
+}
 function offer(lift, r, save, mine) {
   const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range, sets: setsInHevy(lift), gone: data.gone, newest: data.newest });
   return panel({ id: 'offer', title: `Try ${span(p.range)} reps`, when: 'Proposed for you', cls: 'offer' },
@@ -382,7 +389,7 @@ function renderWhy(id) {
     const [a, b, c] = [lo, hi, step].map(x => Number(x.value.trim().replace(',', '.')));
     if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > 50 || a > b) { error.textContent = 'Reps: two whole numbers from 1 to 50, the lowest first.'; return; }
     if (!(c >= 0.25 && c <= 50)) { error.textContent = 'Weight step: a number from 0.25 to 50.'; return; }
-    save({ range: [a, b], ...(mine.step || c !== r.step ? { step: c } : {}) });
+    save({ range: [a, b], ...((mine.kept || a !== r.range[0] || b !== r.range[1]) && { kept: true }), ...(mine.step || c !== r.step ? { step: c } : {}) });
     scrollTo(0, 0);
   };
   const known = r.verdict !== 'unknown', source = { routine: 'from your Hevy routine', back: 'fewer than usual, as you were away', sets: 'as you usually do' }[r.setsFrom], n = r.last.length;
@@ -390,6 +397,7 @@ function renderWhy(id) {
     el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: r.title }),
     el('section', { className: 'routine answer' }, el('span', { className: 'chip ' + chipOf(r), textContent: WORDS[chipOf(r)] }), el('div', { className: 'hero' }, compare(r)),
       el('h2', { textContent: 'Why' }), el('p', { textContent: r.reason }), el('h2', { textContent: 'The rule' }), el('p', { textContent: r.rule })),
+    r.ask && askTarget(lift, r, save, mine),
     known && offered(r) && offer(lift, r, save, mine),
     known && panel({ id: 'fit', title: 'Your sets and reps', when: `${setsWord(r.sets)} · ${span(r.range)} reps · step ${fmt(r.step)} ${r.unit}`, fold: flip(unfolded, 'fit') },
       el('p', { textContent: `${setsWord(r.sets)}, ${source}. The app does not change how many sets you do.` }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), form),

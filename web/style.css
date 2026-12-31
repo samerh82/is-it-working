@@ -63,7 +63,7 @@ input[type=checkbox]{flex:none;width:26px;height:26px;margin:0;accent-color:#0b7
 .foot{display:flex;align-items:center;gap:14px;margin:0;padding:0 18px 16px;min-height:44px;font-size:15px;font-weight:650}
 p.foot{color:var(--dim);font-weight:400}
 .chip{display:inline-block;justify-self:start;font-size:13px;font-weight:700;line-height:1.5;border-radius:99px;padding:2px 11px;background:var(--staybg);color:var(--stay)}
-.chip::before{margin-right:6px;font-size:10px;vertical-align:1px;content:"●"}.chip.unknown::before{content:"?"}
+.chip::before{margin-right:6px;font-size:10px;vertical-align:1px;content:"●"}.chip.unknown::before,.chip.target::before{content:"?"}.chip.target{background:var(--lightbg);color:var(--light)}
 .chip.add,.chip.ready{background:var(--addbg);color:var(--add)}.chip.ready::before{content:"✓"}.chip.add::before{content:"▲"}
 .chip.lighter,.chip.back{background:var(--lightbg);color:var(--light)}.chip.lighter::before,.chip.back::before{content:"▼"}
 
