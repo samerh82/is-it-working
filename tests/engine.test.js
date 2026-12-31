@@ -175,3 +175,17 @@ test('far under your own target twice: ask, do not just say go lighter', () => {
   for (let n = 3; n < 30; n++) { const [a, b] = fitRange(n); assert.ok(a <= n && n <= b, String(n)); }
   const rt = { exercises: [{ exercise_template_id: 'x', title: 'Row', sets: [{ type: 'normal', weight_kg: 40 }] }] }; assert.deepEqual(preview(rt, [{ ...run(rows, o), id: 'x' }], 'kg'), []);
 });
+
+test('a picked target goes to the routine and back; other ranges, warm-ups and sets without a range stay', () => {
+  const set = (type, kg, a, b) => ({ type, weight_kg: kg, rep_range: a ? { start: a, end: b } : null }), sets = [set('warmup', 20, 5, null), set('normal', 35, 15, 30), set('normal', 35, 15, 30), set('normal', 30, 6, 8), set('normal', 35)];
+  const r = { exercises: [{ exercise_template_id: 'x', title: 'Pulldown', sets }] }, res = (weight, newTarget) => [{ id: 'x', weight, verdict: 'stay', newTarget }];
+  let [row] = preview(r, res(35, [8, 12]), 'kg'); assert.equal(row.weight, false); assert.deepEqual(row.reps, { from: [15, 30], to: [8, 12] }); assert.deepEqual(row.changes.map(c => [c.set, c.kind]), [[1, 'reps'], [2, 'reps']]);
+  let sent = apply(r, row.changes, true).routine; assert.deepEqual(sent.exercises[0].sets.map(s => s.rep_range?.start ?? null), [5, 8, 8, 6, null]); assert.deepEqual(sent.exercises[0].sets.map(s => s.weight_kg), [20, 35, 35, 30, 35]);
+  assert.deepEqual(apply(sent, reverse(row.changes), false).routine, r); assert.equal(apply(sent, row.changes, true), null, 'not twice'); assert.deepEqual(preview(sent, res(35, [8, 12]), 'kg'), []);
+  assert.deepEqual(preview(r, res(35, null), 'kg'), []); assert.deepEqual(preview(r, res(35, [15, 30]), 'kg'), []); assert.deepEqual(preview({ exercises: [{ ...r.exercises[0], sets: [set('normal', 35)] }] }, res(35, [8, 12]), 'kg'), []);
+  [row] = preview(r, res(30, [8, 12]), 'kg'); assert.equal(row.weight, true); assert.equal(row.changes.length, 5); sent = apply(r, row.changes, true).routine; assert.deepEqual(apply(sent, reverse(row.changes), false).routine, r);
+  // reps first, the weight later: one Undo brings both back
+  const one = preview(r, res(35, [8, 12]), 'kg')[0].changes, mid = apply(r, one, true).routine, two = preview(mid, res(30, [8, 12]), 'kg')[0].changes, u = joinUndo({ at: new Date(NOW - 60e3).toISOString(), changes: one, add: [] }, two, NOW);
+  assert.deepEqual(apply(apply(mid, two, true).routine, reverse(u.changes), false).routine, r);
+  sent = apply(r, one, true).routine; sent.exercises[0].sets[1].rep_range = { start: 10, end: 12 }; const back = apply(sent, reverse(one), false); assert.equal(back.skipped, 1); assert.deepEqual(back.routine.exercises[0].sets.map(s => s.rep_range?.start ?? null), [5, 10, 15, 6, null]);
+});

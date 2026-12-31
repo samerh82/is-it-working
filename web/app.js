@@ -13,7 +13,7 @@ const PROBLEMS = {
   changed: 'This routine changed in Hevy since this page read it. Nothing was sent. Here is the new version: please check it again.',
   missing: 'This routine is no longer in Hevy. Nothing was sent.', refused: 'Hevy did not accept the change. Your routine is as it was.',
   expired: 'This page was open for a long time. Please reload it.', off: 'Sending is switched off for now. Nothing was sent.', bad: 'Something was wrong with that change. Nothing was sent.',
-  unsure: 'Hevy did not confirm the change. Look at the routine in Hevy. If the weights changed, Undo puts the old ones back.',
+  unsure: 'Hevy did not confirm the change. Look at the routine in Hevy. If something changed, Undo puts the old numbers back.',
   offline: 'No connection. Check your internet and try again.', server: 'Something went wrong here. Try again in a few minutes.',
 };
 let data = null, demo = false, busy = false;           // workouts stay in memory only
@@ -43,7 +43,7 @@ const day = d => new Date(d).toLocaleDateString(undefined, { day: 'numeric', mon
 const ago = n => n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
 function judge(l) {                                     // your own range first, then the one in your routine, then a guess
   const mine = box.get('settings', l.id) || {}, r = advise(l, mine), first = mine.kept && !mine.options ? advise(l, { ...mine, kept: false }) : r;
-  return { ...r, options: mine.options || (first.ask ? [first.ask.range, first.range] : null) };       // two targets to choose from, also after you chose
+  return { ...r, newTarget: mine.kept && mine.options ? mine.range : null, options: mine.options || (first.ask ? [first.ask.range, first.range] : null) };       // two targets to choose from, also after you chose
 }
 function advise(l, mine) {
   const set = mine.range ? null : rangeInHevy(l);
@@ -126,6 +126,10 @@ function compare(r) {
 // Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
 const unticked = new Set(), tickKey = (routine, id) => routine + ' ' + id;
 
+/** What a row changes in Hevy: the weight, the reps, or both. */
+const now2next = (row, unit) => [row.weight && `${row.from == null ? '' : fmt(row.from) + ' → '}${fmt(row.to)} ${unit}`, row.reps && `${span(row.reps.from)} → ${span(row.reps.to)} reps`].filter(Boolean);
+/** "2 weights", or "2 lifts" when reps change too. */
+const counted = list => { const what = list.some(x => x.reps) ? 'lift' : 'weight'; return `${list.length} ${what}${list.length === 1 ? '' : 's'}`; };
 function card(r, routine, row, onTick) {
   const open = (...kids) => el('button', { type: 'button', className: 'open', onclick: () => { location.hash = 'lift/' + encodeURIComponent(r.id); } }, ...kids);
   const top = [el('span', { className: 'name', textContent: r.title }), el('span', { className: 'chip ' + chipOf(r), textContent: WORDS[chipOf(r)] }), compare(r)];
@@ -136,8 +140,8 @@ function card(r, routine, row, onTick) {
   if (row) {
     const k = tickKey(routine.id, r.id), tick = el('input', { type: 'checkbox', checked: !unticked.has(k) });
     tick.onchange = () => { if (tick.checked) unticked.delete(k); else unticked.add(k); onTick(); };
-    foot = el('label', { className: 'foot' }, tick, el('span', {}, 'Update my Hevy routine', el('b', { textContent: `${row.from == null ? '' : fmt(row.from) + ' → '}${fmt(r.weight)} ${r.unit}` })));
-  } else if (routine && !r.ready && r.weight != null && routine.exercises.some(x => x.exercise_template_id === r.id)) foot = el('p', { className: 'foot', textContent: `✓ Your Hevy routine already has ${fmt(r.weight)} ${r.unit}` });
+    foot = el('label', { className: 'foot' }, tick, el('span', {}, 'Update my Hevy routine', ...now2next(row, r.unit).map(t => el('b', { textContent: t }))));
+  } else if (routine && !r.ready && r.weight != null && routine.exercises.some(x => x.exercise_template_id === r.id)) foot = el('p', { className: 'foot', textContent: `✓ Your Hevy routine already has ${fmt(r.weight)} ${r.unit}${r.newTarget && String(routineRange(routine, r.id)) === String(r.newTarget) ? `, ${span(r.newTarget)} reps` : ''}` });
   return el('div', { className: 'lift', id: 'lift-' + r.id }, ...main, foot);
 }
 
@@ -159,7 +163,7 @@ let opened = null;                                     // which routine cards ar
 function routineCard(id, rs, all) {
   const routine = data.send && data.routines.find(x => x.id === id), sent = box.get('undo', id), rows = routine ? preview(routine, all, data.unit) : [];
   const go = () => { location.hash = 'send/' + encodeURIComponent(id); }, send = el('button', { type: 'button', className: 'big', onclick: go });
-  const count = () => { const n = rows.filter(x => !unticked.has(tickKey(id, x.id))).length; send.disabled = !n; send.textContent = n ? `Update ${n} ${n === 1 ? 'weight' : 'weights'} in Hevy…` : 'Nothing ticked'; };
+  const count = () => { const on = rows.filter(x => !unticked.has(tickKey(id, x.id))), n = on.length; send.disabled = !n; send.textContent = n ? `Update ${counted(on)} in Hevy…` : 'Nothing ticked'; };
   const warm = routine && !rows.length ? warmups(routine, all, data.unit).length : 0;
   count();
   const sums = ['target', 'add', 'ready', 'stay', 'lighter', 'back', 'unknown'].map(v => [v, rs.filter(r => chipOf(r) === v).length]).filter(x => x[1]).map(([v, n]) => el('span', { className: 'chip ' + v, textContent: `${n} ${SHORT[v]}` }));
@@ -338,16 +342,16 @@ function renderSend(id, message) {
   if (!routine || !data.send) { location.hash = ''; return; }
   const page = $('send'), rows = preview(routine, results(), data.unit), sent = box.get('undo', id), u = data.unit, warm = warmups(routine, results(), u), warmTick = el('input', { type: 'checkbox', id: 'warm' }), sets = warm.reduce((n, w) => n + w.sets.length, 0);
   const go = el('button', { type: 'submit', className: 'big' }), ticks = rows.map(r => el('input', { type: 'checkbox', checked: !unticked.has(tickKey(id, r.id)) }));
-  const count = () => { const n = ticks.filter(t => t.checked).length, w = warmTick.checked ? sets : 0, parts = [n && `${n} ${n === 1 ? 'weight' : 'weights'}`, w && `${w} warm-up ${w === 1 ? 'set' : 'sets'}`].filter(Boolean); go.disabled = !parts.length; go.textContent = parts.length ? `Send ${parts.join(' and ')} to Hevy` : 'Nothing ticked'; };
+  const count = () => { const on = rows.filter((_, i) => ticks[i].checked), n = on.length, w = warmTick.checked ? sets : 0, parts = [n && counted(on), w && `${w} warm-up ${w === 1 ? 'set' : 'sets'}`].filter(Boolean); go.disabled = !parts.length; go.textContent = parts.length ? `Send ${parts.join(' and ')} to Hevy` : 'Nothing ticked'; };
   warmTick.onchange = count;
   ticks.forEach((t, i) => { t.onchange = () => { const k = tickKey(id, rows[i].id); if (t.checked) unticked.delete(k); else unticked.add(k); count(); }; });
   count();
   const did = r => data.lifts.find(l => l.id === r.id).sessions.at(-1), said = x => { const w = Math.max(...x.sets.map(s => s.weight)); return `Last workout: ${fmt(w)} ${u} × ${x.sets.filter(s => s.weight === w).map(s => s.reps).join(', ')}`; };
   const form = el('form', {}, rows.length ? el('p', { className: 'small', textContent: 'Untick a lift to leave it as it is. The numbers show your routine now → after sending.' }) : '', rows.length ? el('div', { className: 'picks' }, ...rows.map((r, i) => el('label', { className: 'pick' }, ticks[i],
     el('span', {}, r.title, el('small', { textContent: said(did(r)) + (r.lighterStay ? ' · your lighter sets stay as they are' : '') })),
-    el('b', { textContent: `${r.from == null ? 'none' : fmt(r.from)} → ${fmt(r.to)} ${u}` })))) : '',
+    el('span', { className: 'to' }, ...now2next(r, u).map(t => el('b', { textContent: r.from == null && t.endsWith(u) ? 'none → ' + t : t })))))) : '',
   warm.length ? el('div', { className: 'picks' }, el('label', { className: 'pick' }, warmTick, el('span', {}, 'Add warm-up sets', ...warm.map(w => el('small', { textContent: `${w.title}: ${w.sets.map(s => `${fmt(s.weight)} ${u} × ${s.reps}`).join(', ')}` })), el('small', { textContent: 'For your first push, pull and leg lift, if they have none yet. In studies people did about as many reps without, so this is for a good start, not for more progress.' })))) : '',
-  el('p', { className: 'small', textContent: 'Nothing else changes: your own warm-ups, reps, rest times and notes stay the same. Your old weights are kept in this browser, so you can undo.' }), go);
+  el('p', { className: 'small', textContent: `Nothing else changes: your own warm-ups, ${rows.some(r => r.reps) ? 'other reps' : 'reps'}, rest times and notes stay the same. What was there before is kept in this browser, so you can undo.` }), go);
   form.onsubmit = async e => {
     e.preventDefault();
     if (busy) return;
@@ -358,10 +362,10 @@ function renderSend(id, message) {
       const done = await change(routine, changes, false, add);
       keep(done.routine);
       busy = false;
-      renderSend(id, (done.exact ? `Sent. Hevy now has your ${[changes.length && 'new weights', add.length && 'warm-up sets'].filter(Boolean).join(' and ')} in ${routine.title}.` : 'Sent, but something else in the routine also looks different now. Check it in Hevy, or press Undo.') + (lasting ? '' : ' This browser does not save data, so Undo works only until you close this page.'));
+      renderSend(id, (done.exact ? `Sent. Hevy now has your ${[changes.some(c => !c.kind) && 'new weights', changes.some(c => c.kind) && 'new reps', add.length && 'warm-up sets'].filter(Boolean).join(' and ')} in ${routine.title}.` : 'Sent, but something else in the routine also looks different now. Check it in Hevy, or press Undo.') + (lasting ? '' : ' This browser does not save data, so Undo works only until you close this page.'));
     } catch (err) { busy = false; await failed(id, err, sent); }
   };
-  const undo = sent && el('div', { className: 'card' }, el('h2', { textContent: 'Undo your last send' }), el('p', { textContent: `Sent ${clock(sent.at)}. Undo puts back the weights from before that and takes out the warm-up sets we added, including anything else you sent in the 12 hours before. A weight you changed yourself since then stays.` }));
+  const undo = sent && el('div', { className: 'card' }, el('h2', { textContent: 'Undo your last send' }), el('p', { textContent: `Sent ${clock(sent.at)}. Undo puts back the weights and reps from before that and takes out the warm-up sets we added, including anything else you sent in the 12 hours before. What you changed yourself since then stays.` }));
   if (undo) undo.append(el('button', { type: 'button', className: 'big second', textContent: 'Undo', onclick: async e => {
     if (busy) return;
     busy = true; e.target.disabled = true; e.target.textContent = 'Putting them back…';
@@ -371,7 +375,7 @@ function renderSend(id, message) {
       box.set('undo', id, null);
       busy = false;
       const n = done.skipped, was = `${n} ${n === 1 ? 'set was' : 'sets were'} changed since, so ${n === 1 ? 'it stays' : 'they stay'}.`;
-      renderSend(id, !done.saved ? 'Nothing to put back: these weights were already changed in Hevy.' : (done.exact ? 'Undone. Your routine is as it was before.' : 'Your old weights are back, but something else in the routine looks different. Check it in Hevy.') + (n ? ' ' + was : ''));
+      renderSend(id, !done.saved ? 'Nothing to put back: these sets were already changed in Hevy.' : (done.exact ? 'Undone. Your routine is as it was before.' : 'Your old numbers are back, but something else in the routine looks different. Check it in Hevy.') + (n ? ' ' + was : ''));
     } catch (err) { busy = false; await failed(id, err, sent); }
   } }));
   page.replaceChildren(...[el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: 'Send to Hevy' }), el('p', { className: 'lead', textContent: `Your routine “${routine.title}”` }),
@@ -386,7 +390,7 @@ async function failed(id, err, before) {
   if (code === 'reconnect') { data = null; show('welcome'); return notice(text); }
   if (code === 'changed' || code === 'missing' || code === 'unsure') try { data.routines = await pages('routines'); } catch { /* the old list stays; sending checks again anyway */ }
   if (code === 'missing') { history.replaceState(null, '', '/'); renderList(); return notice(text); }
-  renderSend(id, ['offline', 'server'].includes(code) ? text + ' If the weights did change in Hevy, Undo puts the old ones back.' : text);
+  renderSend(id, ['offline', 'server'].includes(code) ? text + ' If the routine did change in Hevy, Undo puts the old numbers back.' : text);
 }
 
 let unfolded = new Set(['unsure']);                    // open cards on the Why page, the same for every lift

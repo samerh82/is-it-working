@@ -3,6 +3,10 @@ import { toUnit, LB } from './engine.js';
 
 const WORK = s => s.type === 'normal' || s.type === 'failure';
 const same = (a, b) => a == null || b == null ? a == b : Math.abs(a - b) < 0.02;     // Hevy rounds pounds a little
+/** A change is a weight, or with kind 'reps' a rep range { start, end }. */
+const isReps = c => c.kind === 'reps';
+const sameValue = (c, a, b) => isReps(c) ? !!a && !!b && a.start === b.start && a.end === b.end : same(a, b);
+const isRange = x => x?.start > 0 && x?.end >= x.start;
 export const toKg = (w, unit) => unit === 'lbs' ? Math.round(w / LB * 1000) / 1000 : w;
 
 /** The rep range the user set in a routine for this lift, or null. */
@@ -24,7 +28,8 @@ export function routineTop(routine, id, unit) {
   return top ? toUnit(top, unit) : null;
 }
 
-/** What sending would change: one row per lift, with a change per set. Only working sets at the routine's top weight, or with no weight yet. */
+/** What sending would change: one row per lift, with a change per set. Only working sets at the routine's top weight, or with no weight yet.
+    A target you picked (`newTarget`) also replaces the old rep range, only in working sets that have exactly that range. */
 export function preview(routine, results, unit) {
   const by = new Map(results.map(r => [r.id, r])), count = {}, rows = [];
   for (const x of routine.exercises) {
@@ -34,7 +39,9 @@ export function preview(routine, results, unit) {
     const top = Math.max(0, ...work.map(o => o.s.weight_kg || 0));
     const hit = work.filter(o => !o.s.weight_kg || same(o.s.weight_kg, top));
     const changes = hit.filter(o => !o.s.weight_kg || toUnit(o.s.weight_kg, unit) !== r.weight).map(o => ({ id, nth, set: o.set, from: o.s.weight_kg ?? null, to: toKg(r.weight, unit) }));
-    if (changes.length) rows.push({ id, title: x.title, verdict: r.verdict, from: top ? toUnit(top, unit) : null, to: r.weight, lighterStay: hit.length < work.length, changes });
+    const old = r.newTarget && work.map(o => o.s.rep_range).find(isRange), [start, end] = r.newTarget || [], differs = old && (old.start !== start || old.end !== end);
+    const reps = differs ? work.filter(o => isRange(o.s.rep_range) && o.s.rep_range.start === old.start && o.s.rep_range.end === old.end).map(o => ({ id, nth, set: o.set, kind: 'reps', from: { start: old.start, end: old.end }, to: { start, end } })) : [];
+    if (changes.length || reps.length) rows.push({ id, title: x.title, verdict: r.verdict, from: top ? toUnit(top, unit) : null, to: r.weight, weight: changes.length > 0, reps: reps.length ? { from: [old.start, old.end], to: [start, end] } : null, lighterStay: changes.length > 0 && hit.length < work.length, changes: [...changes, ...reps] });
   }
   return rows;
 }
@@ -84,7 +91,8 @@ export function apply(routine, changes, strict, add = []) {
   }
   for (const c of changes) {
     const s = find(next, shift.size ? { ...c, set: c.set + (shift.get(c.id + ' ' + c.nth) || 0) } : c);
-    if (s && same(s.weight_kg, c.from)) s.weight_kg = c.to;
+    const field = isReps(c) ? 'rep_range' : 'weight_kg';
+    if (s && sameValue(c, s[field], c.from)) s[field] = isReps(c) ? { ...c.to } : c.to;
     else if (strict) return null;
     else skipped++;
   }
@@ -102,8 +110,8 @@ export function joinUndo(before, changes, now = Date.now(), add = []) {
   if (!before || now - new Date(before.at) > 12 * 3600e3) return { changes, add };
   const added = before.add || [], ours = c => added.find(a => a.id === c.id && a.nth === c.nth)?.sets.length || 0;
   changes = changes.map(c => ({ ...c, set: c.set - ours(c) }));          // places are counted without the warm-ups we added earlier
-  const key = c => [c.id, c.nth, c.set].join(), old = new Map(before.changes.map(c => [key(c), c]));
-  const joined = changes.map(c => { const o = old.get(key(c)); old.delete(key(c)); return o && same(o.to, c.from) ? { ...c, from: o.from } : c; });
+  const key = c => [c.id, c.nth, c.set, c.kind || ''].join(), old = new Map(before.changes.map(c => [key(c), c]));
+  const joined = changes.map(c => { const o = old.get(key(c)); old.delete(key(c)); return o && sameValue(c, o.to, c.from) ? { ...c, from: o.from } : c; });
   return { changes: [...old.values(), ...joined], add: [...added, ...add] };
 }
 

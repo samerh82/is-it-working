@@ -33,7 +33,7 @@ It says "too early" when there is too little to go on, ignores changes smaller t
 - **Only the routines you use now.** One you last did over 4 weeks before your latest workout moves to a closed list at the bottom.
 - **Back after a break:** lighter with fewer sets, then step by step to your normal weight.
 - **It proposes a better rep range** when one weight step is too big for yours.
-- **Send to Hevy, and Undo.** Tick the weights, see old and new side by side, and save them in your routine. If you like, with warm-up sets for your first push, pull and leg lift. Nothing changes in Hevy unless you press Send.
+- **Send to Hevy, and Undo.** Tick the weights (and a new rep target, if you picked one), see old and new side by side, and save them in your routine. If you like, with warm-up sets for your first push, pull and leg lift. Nothing changes in Hevy unless you press Send.
 - **No database.** No AI, no ads, no tracking.
 
 ## The rules
@@ -56,9 +56,9 @@ All in [`web/engine.js`](web/engine.js): plain arithmetic on your own workouts, 
 
 ## Your data
 
-The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts, routines, body weight and waist pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings, measurements you type in and the old weights for Undo stay in your browser. Permissions: `read-workout`, `read-exercise` (which muscles an exercise trains), `read-body-measurement` (body weight and waist only), `modify-routine` (reads the rep ranges, saves the weights you send) and `read-profile` (for kg or lbs).
+The server is one small Cloudflare Worker ([`src/worker.js`](src/worker.js)). Your Hevy connection sits in an encrypted cookie in your own browser. Workouts, routines, body weight and waist pass through to the page and are not stored; notes, photo links and profile details are dropped on the way. Settings, measurements you type in and the old weights for Undo stay in your browser. Permissions: `read-workout`, `read-exercise` (which muscles an exercise trains), `read-body-measurement` (body weight and waist only), `modify-routine` (reads the rep ranges, saves the weights and rep targets you send) and `read-profile` (for kg or lbs).
 
-Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights, saves, reads it back and compares everything ([`web/routine.js`](web/routine.js)).
+Hevy replaces a whole routine on every save. So the Worker reads it fresh, stops if it changed since you looked, changes only the weights and rep targets you ticked, saves, reads it back and compares everything ([`web/routine.js`](web/routine.js)).
 
 ## Run it
 

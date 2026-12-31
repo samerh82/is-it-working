@@ -123,6 +123,13 @@ test('warm-up sets go in and come out again through the server', async t => {
   assert.equal((await (await c.call('POST', '/api/routine/r-push', { data: { undo: true, changes: [], add } })).json()).exact, true); assert.ok(equal(before, c.hevy.st.routines[0]));
   for (const bad of [[{ ...add[0], sets: [] }], [{ ...add[0], sets: [{ kg: -1, reps: 4 }] }], [{ ...add[0], sets: [{ kg: 5, reps: 0 }] }], [{ ...add[0], id: '../x' }], 'x']) assert.equal((await c.call('POST', '/api/routine/r-push', { data: { undo: false, changes: [], add: bad, updated_at: '' } })).status, 400);
 });
+test('a rep target goes in and comes out again through the server; bad ranges are refused', async t => {
+  const c = await ready(t), r = await c.routine(), before = structuredClone(c.hevy.st.routines[0]), reps = [1, 2, 3].map(set => ({ id: 'bench', nth: 0, set, kind: 'reps', from: { start: 5, end: 8 }, to: { start: 8, end: 12 } }));
+  const d = await (await c.change(false, [...BENCH, ...reps], r.updated_at)).json(); assert.equal(d.exact, true); assert.deepEqual(c.bench(), [40, 82.5, 82.5, 82.5]); assert.deepEqual(c.hevy.st.routines[0].exercises[0].sets[1].rep_range, { start: 8, end: 12 }); assert.deepEqual(d.routine.exercises[0].sets[1].rep_range, { start: 8, end: 12 });
+  assert.equal((await (await c.change(true, reverse([...BENCH, ...reps]))).json()).exact, true); assert.ok(equal(before, c.hevy.st.routines[0]));
+  const puts = c.hevy.st.puts; for (const to of [null, {}, { start: 0, end: 5 }, { start: 9, end: 8 }, { start: 8, end: 1000 }, { start: '8', end: 12 }, 12]) assert.equal((await c.change(false, [{ ...reps[0], to }], '')).status, 400);
+  assert.equal((await c.change(false, [{ ...reps[0], kind: 'title' }], '')).status, 400); assert.equal(c.hevy.st.puts, puts);
+});
 test('muscles of the exercises, and no problem without that permission', async t => {
   const c = await ready(t); assert.deepEqual((await (await c.call('GET', '/api/muscles?page=1')).json()).muscles[0], ['bench', 'chest', ['triceps', 'shoulders']]);
   c.hevy.st.fail['/v1/exercise_templates'] = 403; assert.deepEqual(await (await c.call('GET', '/api/muscles?page=1')).json(), { pages: 0, muscles: [] });

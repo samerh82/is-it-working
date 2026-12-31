@@ -94,16 +94,19 @@ export const slimBody = m => ({ date: m.date, kg: m.weight_kg ?? null, cm: m.wai
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 const kgOk = x => x === null || typeof x === 'number' && x >= 0 && x <= 1500;
 const whole = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
+const rangeOk = x => !!x && whole(x.start, 100) && whole(x.end, 100) && x.start > 0 && x.end >= x.start;
+const valueOk = (c, undo) => c.kind === 'reps' ? rangeOk(c.from) && rangeOk(c.to) : c.kind === undefined && kgOk(c.from) && kgOk(c.to) && (undo || c.to > 0);
+const plainRange = x => ({ start: x.start, end: x.end });
 function readChanges(d) {
   if (!d || typeof d.undo !== 'boolean' || !Array.isArray(d.changes) || d.changes.length > 200) return null;
   const add = d.add ?? [];
   if (!Array.isArray(add) || add.length > 10 || !d.changes.length && !add.length) return null;
   if (!add.every(a => a && ID.test(a.id) && whole(a.nth, 50) && whole(a.len, 100) && Array.isArray(a.sets) && a.sets.length > 0 && a.sets.length <= 3 && a.sets.every(s => s && kgOk(s.kg) && s.kg > 0 && whole(s.reps, 30) && s.reps > 0))) return null;
-  const ok = d.changes.every(c => c && ID.test(c.id) && whole(c.nth, 50) && whole(c.set, 100) && kgOk(c.from) && kgOk(c.to) && (d.undo || c.to > 0));
-  return ok ? { changes: d.changes.map(({ id, nth, set, from, to }) => ({ id, nth, set, from, to })), add: add.map(({ id, nth, len, sets }) => ({ id, nth, len, sets: sets.map(({ kg, reps }) => ({ kg, reps })) })) } : null;
+  const ok = d.changes.every(c => c && ID.test(c.id) && whole(c.nth, 50) && whole(c.set, 100) && valueOk(c, d.undo));
+  return ok ? { changes: d.changes.map(({ id, nth, set, kind, from, to }) => kind ? { id, nth, set, kind, from: plainRange(from), to: plainRange(to) } : { id, nth, set, from, to }), add: add.map(({ id, nth, len, sets }) => ({ id, nth, len, sets: sets.map(({ kg, reps }) => ({ kg, reps })) })) } : null;
 }
 
-// Read the routine fresh, change only the weights, save, read it back and compare. The page has already kept the old weights for Undo.
+// Read the routine fresh, change only the weights and rep ranges asked for, save, read it back and compare. The page has already kept the old weights for Undo.
 async function changeWeights(env, s, id, d, { changes, add }) {
   const path = '/v1/routines/' + id;
   const read = async () => { const r = await api(env, path, s); return r.ok ? { routine: await r.json().then(x => x.routine ?? x) } : { status: r.status }; };
@@ -136,11 +139,11 @@ function privacy(env, theme) {
 <h2>What it reads, and why</h2><p>With your permission it reads five things from Hevy, only to tell you whether your training works and what to lift next:</p>
 <ul><li>your 80 most recent workouts: workout names, dates, exercises, weights, reps and RPE;</li><li>your routines: their names, exercises, weights and rep ranges;</li><li>the exercise list: which muscles each exercise trains;</li><li>your body measurements: the date, body weight and waist, and nothing else;</li><li>your profile, from which it uses only your weight unit (kg or lbs).</li></ul>
 <p>Hevy also sends your notes, photo links, other body measurements and profile details with these. They are dropped straight away and never reach the page.</p>
-<h2>What it changes</h2><p>Nothing, unless you press Send. Then it saves the weights, and the warm-up sets if you tick them, in the routine you chose. Hevy only takes a whole routine at once, so the rest of that routine, notes included, passes through the server and goes back unchanged. Undo puts the old weights back.</p>
+<h2>What it changes</h2><p>Nothing, unless you press Send. Then it saves the weights, a new rep target if you picked one, and the warm-up sets if you tick them, in the routine you chose. Hevy only takes a whole routine at once, so the rest of that routine, notes included, passes through the server and goes back unchanged. Undo puts the old weights and rep targets back.</p>
 <h2>Legal basis</h2><p>Your explicit consent, which you give before connecting. Training data, body weight and waist can say something about your health, so the app asks for it separately. You can withdraw it at any time by disconnecting.</p>
 <h2>Where it is kept</h2><ul><li><b>Workouts and body measurements:</b> not stored. They pass through the server to your browser and are gone when you close the page.</li>
 <li><b>Your Hevy connection:</b> in one encrypted cookie in your browser. It ends after ${DAYS} days without a visit.</li>
-<li><b>Your settings, any body weight, waist or answer about your trousers you give, and the old weights for Undo:</b> in your browser only.</li>
+<li><b>Your settings, any body weight, waist or answer about your trousers you give, and the old weights and rep targets for Undo:</b> in your browser only.</li>
 <li><b>Light or dark:</b> if you press that button, your choice is kept in a small cookie for a year.</li></ul>
 <p>There is no database, no tracking, no advertising and no AI. Nothing is sold, shared, or combined with other people's data.</p>
 <h2>Who else is involved</h2><p>Cloudflare runs the server and handles each request, including your IP address, on servers that may be outside your country. Hevy holds your account.</p>
