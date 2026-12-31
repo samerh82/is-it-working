@@ -122,6 +122,7 @@ function compare(r) {
 // Lifts you unticked, per routine. Kept while the page is open; the list and the send page share them.
 const unticked = new Set(), tickKey = (routine, id) => routine + ' ' + id;
 
+const justSaved = new Set();                            // targets chosen in the list since the page was opened
 function card(r, routine, row, onTick) {
   const b = el('button', { type: 'button', className: 'open' },
     el('span', { className: 'name', textContent: r.title }),
@@ -131,12 +132,14 @@ function card(r, routine, row, onTick) {
     offered(r) ? el('span', { className: 'idea', textContent: `Our idea: ${span(r.proposal.range)} reps instead of ${span(r.range)}, as the next weight is a big step.` }) : null);
   b.onclick = () => { location.hash = 'lift/' + encodeURIComponent(r.id); };
   let foot = null;
-  if (row) {
+  if (r.ask) foot = el('div', { className: 'choose' }, targetButtons(r, () => { justSaved.add(r.id); inPlace('lift-' + r.id, renderList, 'lift-' + r.id); }));
+  else if (justSaved.has(r.id)) foot = el('p', { className: 'foot saved', role: 'status', textContent: `✓ Saved. Your target is ${span(r.range)} reps.` });
+  else if (row) {
     const k = tickKey(routine.id, r.id), tick = el('input', { type: 'checkbox', checked: !unticked.has(k) });
     tick.onchange = () => { if (tick.checked) unticked.delete(k); else unticked.add(k); onTick(); };
     foot = el('label', { className: 'foot' }, tick, el('span', {}, 'Update my Hevy routine', el('b', { textContent: `${row.from == null ? '' : fmt(row.from) + ' → '}${fmt(r.weight)} ${r.unit}` })));
   } else if (routine && !r.ready && r.weight != null && routine.exercises.some(x => x.exercise_template_id === r.id)) foot = el('p', { className: 'foot', textContent: `✓ Your Hevy routine already has ${fmt(r.weight)} ${r.unit}` });
-  return el('div', { className: 'lift' }, b, foot);
+  return el('div', { className: 'lift', id: 'lift-' + r.id }, b, foot);
 }
 
 /** A raised card. With `fold` its top opens and closes it: { on, toggle }. The line under the title says what is inside. */
@@ -261,20 +264,33 @@ function renderList() {
 }
 
 const FROM = { you: x => `${x} reps, chosen by you.`, routine: x => `${x} reps, from your Hevy routine.`, sets: x => `${x} reps, a guess from your recent sets.` };
-function askTarget(lift, r, save, mine) {
-  const { range } = r.ask, keep = decide(lift, { unit: data.unit, ...mine, range: r.range, kept: true, sets: setsInHevy(lift), gone: data.gone, newest: data.newest }), pick = x => () => { save({ ...mine, range: x, kept: true }); scrollTo(0, 0); };
+/** Redraws without moving the page: what you tapped (`from`) and what takes its place (`to`) stay at the same height on the screen. */
+function inPlace(from, draw, to) {
+  const top = x => document.getElementById(x)?.getBoundingClientRect().top, was = top(from);
+  draw();
+  const is = top(to);
+  if (was != null && is != null) scrollBy({ top: is - was, behavior: 'instant' });
+}
+const nextLine = r => r.weight == null ? '' : `Next workout: ${fmt(r.weight)} ${r.unit}, ${span(r.reps)} reps.`;
+/** The two answers to "Is the target right?", in the list and on the page of the lift. */
+function targetButtons(r, after) {
+  const pick = range => () => { box.set('settings', r.id, { ...(box.get('settings', r.id) || {}), range, kept: true }); after(); };
+  return el('div', { className: 'row' }, el('button', { type: 'button', textContent: `Use ${span(r.ask.range)} reps`, onclick: pick(r.ask.range) }), el('button', { type: 'button', className: 'quiet', textContent: `Keep ${span(r.range)}`, onclick: pick(r.range) }));
+}
+function askTarget(lift, r, mine) {
+  const { range } = r.ask, keep = decide(lift, { unit: data.unit, ...mine, range: r.range, kept: true, sets: setsInHevy(lift), gone: data.gone, newest: data.newest });
   return panel({ id: 'ask', title: 'Which reps do you want?', when: 'Only changes this app, not Hevy', cls: 'offer' },
     el('p', { textContent: `${span(range)} reps: fits what you do now. Stay at ${fmt(r.weight)} ${r.unit}.` }),
     el('p', { textContent: `${span(r.range)} reps: ${keep.weight < r.weight ? `the weight is too heavy for that. Go down to ${fmt(keep.weight)} ${r.unit}.` : 'keep the weight and add reps.'}` }),
-    el('div', { className: 'row' }, el('button', { type: 'button', textContent: `Use ${span(range)}`, onclick: pick(range) }), el('button', { type: 'button', className: 'quiet', textContent: `Keep ${span(r.range)}`, onclick: pick(r.range) })));
+    targetButtons(r, () => inPlace('ask', () => renderWhy(r.id, 'saved'), 'saved')));
 }
 function offer(lift, r, save, mine) {
   const p = r.proposal, then = decide(lift, { unit: data.unit, ...mine, range: p.range, sets: setsInHevy(lift), gone: data.gone, newest: data.newest });
   return panel({ id: 'offer', title: `Try ${span(p.range)} reps`, when: 'Proposed for you', cls: 'offer' },
     el('p', { textContent: p.why }),
     el('p', { textContent: then.weight === r.weight ? `Your next weight stays ${fmt(r.weight)} ${r.unit}.` : `Your next weight would be ${fmt(then.weight)} ${r.unit} instead of ${fmt(r.weight)} ${r.unit}.` }),
-    el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Use it', onclick: () => { save({ ...mine, range: p.range }); scrollTo(0, 0); } }),
-      el('button', { type: 'button', className: 'quiet', textContent: `Keep ${span(r.range)}`, onclick: () => save({ ...mine, range: r.range }) })));
+    el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Use it', onclick: () => save({ ...mine, range: p.range }, 'offer') }),
+      el('button', { type: 'button', className: 'quiet', textContent: `Keep ${span(r.range)}`, onclick: () => save({ ...mine, range: r.range }, 'offer') })));
 }
 
 function svg(tag, attrs, ...kids) {
@@ -374,11 +390,12 @@ async function failed(id, err, before) {
 }
 
 let unfolded = new Set(['unsure']);                    // open cards on the Why page, the same for every lift
-function renderWhy(id) {
+/** done: 'saved' = a choice was just made in a box that is now gone, 'fit' = in the form. Says so right there. */
+function renderWhy(id, done) {
   const lift = data.lifts.find(l => l.id === id);
   if (!lift) { location.hash = ''; return; }
   const r = judge(lift), page = $('why'), mine = box.get('settings', id) || {};
-  const save = v => { box.set('settings', id, v); renderWhy(id); };
+  const save = (v, from = 'fit') => { box.set('settings', id, v); const to = from === 'fit' ? 'fit' : 'saved'; inPlace(from, () => renderWhy(id, to), to); };
   const input = (name, value) => el('input', { name, value: value ?? '', inputMode: 'decimal', autocomplete: 'off' });
   const lo = input('lo', r.range[0]), hi = input('hi', r.range[1]), step = input('step', fmt(r.step)), error = el('p', { className: 'error', role: 'alert' });
   const form = el('form', { noValidate: true },
@@ -390,16 +407,17 @@ function renderWhy(id) {
     if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b > 50 || a > b) { error.textContent = 'Reps: two whole numbers from 1 to 50, the lowest first.'; return; }
     if (!(c >= 0.25 && c <= 50)) { error.textContent = 'Weight step: a number from 0.25 to 50.'; return; }
     save({ range: [a, b], ...((mine.kept || a !== r.range[0] || b !== r.range[1]) && { kept: true }), ...(mine.step || c !== r.step ? { step: c } : {}) });
-    scrollTo(0, 0);
   };
   const known = r.verdict !== 'unknown', source = { routine: 'from your Hevy routine', back: 'fewer than usual, as you were away', sets: 'as you usually do' }[r.setsFrom], n = r.last.length;
   page.replaceChildren(...[
     el('p', {}, el('a', { href: '#', textContent: '← All lifts' })), el('h1', { textContent: r.title }),
     el('section', { className: 'routine answer' }, el('span', { className: 'chip ' + chipOf(r), textContent: WORDS[chipOf(r)] }), el('div', { className: 'hero' }, compare(r)),
       el('h2', { textContent: 'Why' }), el('p', { textContent: r.reason }), el('h2', { textContent: 'The rule' }), el('p', { textContent: r.rule })),
-    r.ask && askTarget(lift, r, save, mine),
+    done === 'saved' && panel({ id: 'saved', title: '✓ Saved', when: `Your target is ${span(r.range)} reps`, cls: 'offer' }, el('p', { role: 'status', textContent: nextLine(r) }), el('p', {}, el('a', { href: '#', textContent: '← Back to all lifts' }))),
+    r.ask && askTarget(lift, r, mine),
     known && offered(r) && offer(lift, r, save, mine),
     known && panel({ id: 'fit', title: 'Your sets and reps', when: `${setsWord(r.sets)} · ${span(r.range)} reps · step ${fmt(r.step)} ${r.unit}`, fold: flip(unfolded, 'fit') },
+      done === 'fit' && el('p', { className: 'message', role: 'status', textContent: `✓ Saved. ${nextLine(r)}` }),
       el('p', { textContent: `${setsWord(r.sets)}, ${source}. The app does not change how many sets you do.` }), el('p', { textContent: FROM[r.rangeFrom](span(r.range)) }), form),
     panel({ id: 'progress', title: 'Your progress', when: `Top weight per session (${r.unit})` }, ...chart(r)),
     panel({ id: 'used', title: 'The sets it used', when: n === 1 ? 'Your last session' : `Your last ${n} sessions`, fold: flip(unfolded, 'used') },
