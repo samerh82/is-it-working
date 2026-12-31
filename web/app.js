@@ -4,8 +4,8 @@ import { sample, sampleRoutines, sampleBody, sampleMuscles, sampleStuck, stuckRo
 import { routineRange, routineSets, routineTop, preview, apply, reverse, joinUndo, warmups } from './routine.js';
 
 const $ = id => document.getElementById(id);
-const WORDS = { target: 'Choose', ready: 'In your routine', add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
-const SHORT = { target: 'to choose', ready: 'in your routine', add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data', back: 'ease back in' };
+const WORDS = { target: 'Pick one', ready: 'In your routine', add: 'Add weight', stay: 'Stay', lighter: 'Go lighter', unknown: 'No suggestion', back: 'Ease back in' };
+const SHORT = { target: 'to pick', ready: 'in your routine', add: 'add weight', stay: 'stay', lighter: 'go lighter', unknown: 'not enough data', back: 'ease back in' };
 const PROBLEMS = {
   consent: 'Please tick the box before connecting.', soon: 'Connecting to Hevy is not open yet. Until then, tap “See an example first”.', declined: 'You chose not to connect. Nothing was read.',
   login: 'Connecting did not work. Please try again.', reconnect: 'Your Hevy connection has ended. Please connect again.',
@@ -271,18 +271,17 @@ function inPlace(from, draw, to) {
   if (was != null && is != null) scrollBy({ top: is - was, behavior: 'instant' });
 }
 const nextLine = r => r.weight == null ? '' : `Next workout: ${fmt(r.weight)} ${r.unit}, ${span(r.reps)} reps.`;
-/** Two targets as two equal buttons that always stay: the chosen one is filled. Undo goes back to before you chose. */
+/** Two targets as two equal buttons that always stay: the chosen one is filled, and a tap on the other one switches. */
 function targets(r, draw) {
   const id = 'target-' + r.id, mine = box.get('settings', r.id) || {}, lift = data.lifts.find(l => l.id === r.id), same = (a, b) => !!a && a[0] === b[0] && a[1] === b[1];
   const put = v => { box.set('settings', r.id, v); inPlace(id, draw, id); };
-  const before = mine.options ? mine.before ?? null : mine.kept ? (mine.step ? { step: mine.step } : null) : box.get('settings', r.id) ?? null;
   const button = range => {
     const on = !!mine.kept && same(mine.range, range), w = advise(lift, { ...mine, range, kept: true });
-    return el('button', { type: 'button', ariaPressed: String(on), onclick: () => { if (!on) put({ ...(mine.step && { step: mine.step }), range, kept: true, options: r.options, before }); } },
+    return el('button', { type: 'button', ariaPressed: String(on), onclick: () => { if (!on) put({ ...(mine.step && { step: mine.step }), range, kept: true, options: r.options }); } },
       el('b', { textContent: `${span(range)} reps` }), el('span', { textContent: `at ${fmt(w.weight)} ${r.unit}` }));
   };
-  return el('div', { className: 'targets', id, role: 'group', ariaLabel: `Your target for ${r.title}` },
-    el('div', { className: 'line' }, el('span', { textContent: 'Your target' }), el('button', { type: 'button', className: 'quiet undo', textContent: 'Undo', disabled: !mine.kept, onclick: () => put(before) })),
+  return el('div', { className: 'targets', id, role: 'group', ariaLabel: `Pick one option for ${r.title}` },
+    el('p', { className: 'line', textContent: 'Pick one option' }),
     el('div', { className: 'two' }, ...r.options.map(button)));
 }
 function offer(lift, r, save, mine) {

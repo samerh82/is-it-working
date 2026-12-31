@@ -136,7 +136,7 @@ export function decide(lift, { unit = 'kg', range, rangeFrom = 'you', sets, step
     if (range && !kept && farUnder(t, lo) && farUnder(p, lo)) {
       const fit = fitRange(t.sets[0].reps);
       out.ask = { range: fit };
-      return done('stay', t.weight, fit, `Your target is ${span([lo, hi])} reps, but you do ${t.sets[0].reps}. Choose the one you want.`, `Twice in a row your first set was far under ${lo} reps. Either the target does not fit you, or the weight is too heavy for it. Only you know which.`);
+      return done('stay', t.weight, fit, `Your target is ${span([lo, hi])} reps, but you do ${t.sets[0].reps}. Pick one option.`, `Twice in a row your first set was far under ${lo} reps. Either the target does not fit you, or the weight is too heavy for it. Only you know which.`);
     }
     if (missed(p) && p.weight === t.weight) {
       const x = lighter(t.weight, st);
